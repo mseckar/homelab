@@ -17,7 +17,10 @@ variable "ssh_user" {
   type    = string
   default = "admin"
 }
-variable "ssh_public_key" { type = string }
+variable "ssh_public_keys" {
+  type    = list(string)
+  default = []
+}
 variable "ipconfig0" {
   type    = string
   default = "ip=dhcp"

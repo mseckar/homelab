@@ -31,7 +31,7 @@ variable "storage" {
   type    = string
   default = "local-lvm"
 }
-variable "ssh_public_key" { type = string }
+variable "ssh_public_keys" { type = list(string) }
 variable "dns_servers" {
   type    = string
   default = ""

@@ -48,7 +48,7 @@ resource "proxmox_vm_qemu" "vm" {
   }
 
   ciuser     = var.ssh_user
-  sshkeys    = var.ssh_public_key
+  sshkeys    = join("\n", var.ssh_public_keys)
   ipconfig0  = var.ipconfig0
   nameserver = var.dns_servers
 
