@@ -22,7 +22,7 @@
   hosts: localhost
   gather_facts: false
   vars:
-    wazuh_ip:   "{{ lookup('env','TF_VARS_wazuh_ip') }}"
+    wazuh_ip:   "{{ lookup('env','TF_VAR_wazuh_ip') }}"
     ssh_user:   "{{ lookup('env','WAZUH_SSH_USER') }}"
   tasks:
     - name: Add host to 'aio' (the upstream playbook expects this group)
@@ -65,7 +65,7 @@
     minimum_master_nodes: 1
     indexer_node_master: true
     indexer_network_host: "127.0.0.1"
-    wazuh_indexer_cluster_name: "{{ lookup('env','TF_VARS_name_prefix') }}"
+    wazuh_indexer_cluster_name: "{{ lookup('env','TF_VAR_name_prefix') }}"
     filebeat_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1')) }}"
     filebeat_output_indexer_hosts: ["127.0.0.1"]
     ansible_shell_allow_world_readable_temp: true
