@@ -23,13 +23,11 @@
   gather_facts: false
   vars:
     wazuh_ip:   "{{ lookup('env','TF_VAR_wazuh_ip') }}"
-    ssh_user:   "{{ lookup('env','WAZUH_SSH_USER') }}"
   tasks:
     - name: Add host to 'aio' (the upstream playbook expects this group)
       ansible.builtin.add_host:
         name: wazuh
         ansible_host: "{{ wazuh_ip }}"
-        ansible_user: "{{ ssh_user }}"
         groups: [aio]
 
 - name: Ensure Python on remote
