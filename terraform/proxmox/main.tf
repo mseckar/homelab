@@ -12,7 +12,7 @@ module "wazuh" {
   bridge          = var.bridge
   ssh_user        = var.ssh_user
   ssh_public_keys = var.ssh_public_keys
-  ipconfig0       = var.wazuh_ipconfig0
+  ipconfig0       = local.wazuh_ipconfig0
   dns_servers     = var.dns_servers
   tags            = concat(local.tags_common, ["wazuh"])
 }
