@@ -55,7 +55,9 @@ variable "wazuh_disk" {
   default = 150
 } # GB
 
-variable "wazuh_ipconfig0" {
-  type    = string
-  default = "ip=dhcp"
+variable "wazuh_ip" { type = string }
+variable "wazuh_gw" { type = string }
+variable "wazuh_prefix" {
+  type    = number
+  default = 24
 }
