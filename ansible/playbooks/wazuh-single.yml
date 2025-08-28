@@ -23,7 +23,7 @@
   gather_facts: false
   tasks:
     - name: Verify openssl in PATH
-      ansible.builtin.command: command -v openssl
+      ansible.builtin.shell: command -v openssl
       register: openssl_check
       changed_when: false
       failed_when: openssl_check.rc != 0
