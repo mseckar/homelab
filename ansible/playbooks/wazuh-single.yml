@@ -55,6 +55,7 @@
   become: false
   vars:
     indexer_node_master: true
+    indexer_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
     instances:
       node1:
         name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
@@ -77,6 +78,7 @@
     indexer_network_host: "127.0.0.1"
     wazuh_indexer_cluster_name: "{{ lookup('env','TF_VAR_name_prefix') }}"
     filebeat_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
+    indexer_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
     filebeat_output_indexer_hosts: ["127.0.0.1"]
     ansible_shell_allow_world_readable_temp: true
     instances:
