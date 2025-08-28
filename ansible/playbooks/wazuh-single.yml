@@ -20,12 +20,13 @@
 
 - name: Ensure OpenSSL is available
   hosts: localhost
-  gather_facts: true
+  gather_facts: false
   tasks:
-    - name: Install OpenSSL
-      ansible.builtin.package:
-        name: openssl
-        state: present
+    - name: Verify openssl in PATH
+      ansible.builtin.command: command -v openssl
+      register: openssl_check
+      changed_when: false
+      failed_when: openssl_check.rc != 0
 
 - name: Register Wazuh single-node host
   hosts: localhost
