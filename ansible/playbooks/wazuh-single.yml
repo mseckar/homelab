@@ -47,7 +47,7 @@
     indexer_node_master: true
     instances:
       node1:
-        name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1')) }}"
+        name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
         ip: "127.0.0.1"
         role: indexer
     perform_installation: false
@@ -66,12 +66,12 @@
     indexer_node_master: true
     indexer_network_host: "127.0.0.1"
     wazuh_indexer_cluster_name: "{{ lookup('env','TF_VAR_name_prefix') }}"
-    filebeat_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1')) }}"
+    filebeat_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
     filebeat_output_indexer_hosts: ["127.0.0.1"]
     ansible_shell_allow_world_readable_temp: true
     instances:
       node1:
-        name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1')) }}"
+        name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
         ip: "127.0.0.1"
         role: indexer
 
