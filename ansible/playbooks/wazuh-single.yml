@@ -21,7 +21,6 @@
 - name: Ensure OpenSSL is available
   hosts: localhost
   gather_facts: true
-  become: true
   tasks:
     - name: Install OpenSSL
       ansible.builtin.package:
