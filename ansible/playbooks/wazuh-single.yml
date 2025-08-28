@@ -18,6 +18,16 @@
         depth: 1
         force: true
 
+- name: Ensure OpenSSL is available
+  hosts: localhost
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Install OpenSSL
+      ansible.builtin.package:
+        name: openssl
+        state: present
+
 - name: Register Wazuh single-node host
   hosts: localhost
   gather_facts: false
