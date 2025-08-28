@@ -4,7 +4,7 @@
   gather_facts: false
   vars:
     wazuh_ansible_version: "v4.12.0"
-    wazuh_ansible_dest: "{{ playbook_dir }}/../../.deps/wazuh-ansible"
+    wazuh_ansible_dest: "{{ playbook_dir }}/../.deps/wazuh-ansible"
   tasks:
     - name: Ensure deps dir exists
       file:
@@ -25,7 +25,7 @@
     wazuh_ip:   "{{ lookup('env','TF_VAR_wazuh_ip') }}"
     ssh_user: "{{ lookup('env','TF_VAR_ssh_user') }}"
   tasks:
-    - name: Add host to 'aio' (the upstream playbook expects this group)
+    - name: Add host to 'aio'
       ansible.builtin.add_host:
         name: wazuh
         ansible_host: "{{ wazuh_ip }}"
