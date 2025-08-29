@@ -3,7 +3,7 @@
   hosts: localhost
   gather_facts: false
   vars:
-    wazuh_ansible_version: "v4.12.0"
+    wazuh_ansible_version: "v4.13.0-beta2"
     wazuh_ansible_dest: "{{ playbook_dir }}/../.deps/wazuh-ansible"
   tasks:
     - name: Ensure deps dir exists
