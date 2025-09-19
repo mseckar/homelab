@@ -120,3 +120,36 @@
     - name: Install dashboard
       ansible.builtin.include_role:
         name: wazuh-dashboard
+
+- name: Finalize Wazuh credentials using wazuh-passwords-tool
+  hosts: aio
+  become: true
+  vars:
+    pwtool_dir: "/usr/share/wazuh-indexer/plugins/opensearch-security/tools"
+    pwtool_path: "{{ pwtool_dir }}/wazuh-passwords-tool.sh"
+  tasks:
+    - name: Ensure passwords tool is present
+      ansible.builtin.stat:
+        path: "{{ pwtool_path }}"
+      register: pwtool_stat
+    - name: Fail if passwords tool missing
+      ansible.builtin.fail:
+        msg: "wazuh-passwords-tool.sh not found at {{ pwtool_path }}"
+      when: not pwtool_stat.stat.exists
+
+    # --- Dashboard / Indexer login (admin user) ---
+    - name: Set Indexer/Dashboard login password (admin)
+      ansible.builtin.command:
+        cmd: >
+          bash {{ pwtool_path }}
+          -u {{ (wazuh_dashboard_username | default('admin')) | quote }}
+          -p {{ wazuh_dashboard_password | quote }}
+      register: set_dash_admin
+      when: wazuh_dashboard_password is defined and (wazuh_dashboard_password | length) > 0
+      changed_when: set_dash_admin.rc == 0
+
+    - name: Restart wazuh-dashboard if anything changed
+      ansible.builtin.service:
+        name: wazuh-dashboard
+        state: restarted
+      when: set_dash_admin is changed
