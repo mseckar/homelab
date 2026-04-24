@@ -137,8 +137,7 @@
         msg: "wazuh-passwords-tool.sh not found at {{ pwtool_path }}"
       when: not pwtool_stat.stat.exists
 
-    # --- Dashboard / Indexer login (admin user) ---
-    - name: Set Indexer/Dashboard login password (admin)
+    - name: Set Indexer/Dashboard login password
       ansible.builtin.command:
         cmd: >
           bash {{ pwtool_path }}
