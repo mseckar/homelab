@@ -18,7 +18,7 @@ module "wazuh" {
 }
 
 # K3S VM
-module "k3s" {
+module "kepler" {
   source          = "./modules/proxmox-vm"
   count           = var.create_k3s ? 1 : 0
   name            = "${var.name_prefix}-k3s"
@@ -33,7 +33,7 @@ module "k3s" {
   ssh_public_keys = var.ssh_public_keys
   ipconfig0       = local.k3s_ipconfig0
   dns_servers     = var.dns_servers
-  tags            = concat(local.tags_common, ["k3s"])
+  tags            = concat(local.tags_common, ["kepler"])
 }
 
 # Antares LXC
