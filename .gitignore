@@ -47,3 +47,7 @@ tf-output.txt
 # Local Ansible secret vars
 ansible/inventory/group_vars/**/secrets.yml
 ansible/inventory/group_vars/**/secrets.yaml
+
+# Local Ansible runtime artifacts
+ansible/collections/ansible_collections/
+ansible/.deps/
