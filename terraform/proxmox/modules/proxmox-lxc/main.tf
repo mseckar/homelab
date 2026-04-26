@@ -20,8 +20,8 @@ resource "proxmox_lxc" "ct" {
   unprivileged = var.unprivileged
   features {
     nesting = var.features_nesting
-    #keyctl  = var.features_keyctl
-    #fuse    = var.features_fuse
+    keyctl  = var.features_keyctl
+    fuse    = var.features_fuse
   }
 
   network {
@@ -29,6 +29,7 @@ resource "proxmox_lxc" "ct" {
     bridge = var.bridge
     ip     = var.ip_cidr
     gw     = var.gw
+    tag    = var.vlan
   }
 
   lifecycle {
