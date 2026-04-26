@@ -4,14 +4,15 @@ k3s_cluster:
     server:
       hosts:
         k3s-server-1:
-          ansible_host: 192.168.1.10
+          ansible_host: 10.0.20.70
 
   vars:
     ansible_port: 22
-    ansible_user: debian
+    ansible_user: ansible
     k3s_version: v1.35.3+k3s1
     token: "changeme-to-a-long-random-secret"
-    api_endpoint: "{{ hostvars[groups['server'][0]]['ansible_host'] | default(groups['server'][0]) }}"
+    api_endpoint: "{{ hostvars[groups['server'][0]]['ansible_host'] |
+      default(groups['server'][0]) }}"
     extra_manifests:
       - ../../kubernetes/traefik/traefik-helm-config.yml
       - ../../kubernetes/hello-world/hello-world.yml

@@ -13,7 +13,3 @@ output "lxc_names" {
 output "lxc_ids" {
   value = { for name, mod in module.lxcs : name => mod.ctid }
 }
-
-output "wazuh_name" {
-  value = try(module.vms["wazuh"].name, null)
-}
