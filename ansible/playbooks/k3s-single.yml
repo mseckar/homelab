@@ -1,8 +1,0 @@
----
-- name: Install k3s
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - task: Install k3s from a script file
-      ansible.builtin.shell: curl -sfL https://get.k3s.io | sh -
-

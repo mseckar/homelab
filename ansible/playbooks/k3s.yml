@@ -1,0 +1,3 @@
+---
+- name: Import upstream k3s-ansible site playbook
+  ansible.builtin.import_playbook: k3s.orchestration.site
