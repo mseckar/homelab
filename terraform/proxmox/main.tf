@@ -1,78 +1,44 @@
-# Wazuh VM
-module "wazuh" {
-  source          = "./modules/proxmox-vm"
-  count           = var.create_wazuh ? 1 : 0
-  name            = "${var.name_prefix}-wazuh"
+module "vms" {
+  source   = "./modules/proxmox-vm"
+  for_each = { for name, config in var.vm_instances : name => config if config.enabled }
+
+  name            = "${var.name_prefix}-${each.key}"
   target_node     = var.target_node
-  clone           = var.vm_template
-  cores           = var.wazuh_cpu
-  memory_mb       = var.wazuh_ram
-  disk_size_gb    = var.wazuh_disk
-  storage         = var.storage
-  bridge          = var.bridge
-  ssh_user        = var.ssh_user
-  ssh_public_keys = var.ssh_public_keys
-  ipconfig0       = local.wazuh_ipconfig0
-  dns_servers     = var.dns_servers
-  tags            = concat(local.tags_common, ["wazuh"])
+  clone           = each.value.template
+  cores           = each.value.cpu
+  memory_mb       = each.value.ram
+  disk_size_gb    = each.value.disk
+  storage         = each.value.storage
+  bridge          = each.value.bridge
+  vlan            = each.value.vlan
+  ssh_user        = coalesce(each.value.ssh_user, var.ssh_user)
+  ssh_public_keys = coalesce(each.value.ssh_public_keys, var.ssh_public_keys)
+  ipconfig0       = "ip=${each.value.ip}/${var.vm_prefix},gw=${each.value.gateway}"
+  dns_servers     = each.value.dns_servers
+  tags            = concat(local.tags_common, [each.key], each.value.tags)
 }
 
-# K3S VM
-module "kepler" {
-  source          = "./modules/proxmox-vm"
-  count           = var.create_k3s ? 1 : 0
-  name            = "${var.name_prefix}-k3s"
-  target_node     = var.target_node
-  clone           = var.vm_template
-  cores           = var.k3s_cpu
-  memory_mb       = var.k3s_ram
-  disk_size_gb    = var.k3s_disk
-  storage         = var.storage
-  bridge          = var.bridge
-  ssh_user        = var.ssh_user
-  ssh_public_keys = var.ssh_public_keys
-  ipconfig0       = local.k3s_ipconfig0
-  dns_servers     = var.dns_servers
-  tags            = concat(local.tags_common, ["kepler"])
-}
+module "lxcs" {
+  source   = "./modules/proxmox-lxc"
+  for_each = { for name, config in var.lxc_instances : name => config if config.enabled }
 
-# Antares LXC
-module "antares" {
-  source       = "./modules/proxmox-lxc"
-  count        = var.create_antares ? 1 : 0
-  name         = "${var.name_prefix}-antares"
-  target_node  = var.target_node
-  ostemplate   = var.lxc_template
-  cores        = var.antares_cpu
-  memory_mb    = var.antares_ram
-  disk_size_gb = var.antares_disk
-  storage      = var.storage
-  bridge       = var.bridge
-  #ssh_user        = var.ssh_user
-  ssh_public_keys = var.ssh_public_keys
-  ip_cidr         = var.antares_ip
-  gw              = var.vm_gw
-  dns_servers     = var.dns_servers
-  tags            = concat(local.tags_common, ["antares"])
+  name             = "${var.name_prefix}-${each.key}"
+  target_node      = var.target_node
+  ostemplate       = each.value.template
+  cores            = each.value.cpu
+  memory_mb        = each.value.ram
+  disk_size_gb     = each.value.disk
+  storage          = each.value.storage
+  bridge           = each.value.bridge
+  vlan             = each.value.vlan
+  ssh_public_keys  = coalesce(each.value.ssh_public_keys, var.ssh_public_keys)
+  ip_cidr          = each.value.ip_cidr
+  gw               = each.value.gateway
+  dns_servers      = each.value.dns_servers
+  start            = each.value.start
+  unprivileged     = each.value.unprivileged
+  features_nesting = each.value.features_nesting
+  features_keyctl  = each.value.features_keyctl
+  features_fuse    = each.value.features_fuse
+  tags             = concat(local.tags_common, [each.key], each.value.tags)
 }
-# Media LXC 
-module "mira" {
-  source       = "./modules/proxmox-lxc"
-  count        = var.create_mira ? 1 : 0
-  name         = "${var.name_prefix}-mira"
-  target_node  = var.target_node
-  ostemplate   = var.lxc_template
-  cores        = var.mira_cpu
-  memory_mb    = var.mira_ram
-  disk_size_gb = var.mira_disk
-  storage      = var.storage
-  bridge       = var.bridge
-  #ssh_user        = var.ssh_user
-  #unprivileged    = false
-  ssh_public_keys = var.ssh_public_keys
-  ip_cidr         = var.mira_ip
-  gw              = var.vm_gw
-  dns_servers     = var.dns_servers
-  tags            = concat(local.tags_common, ["mira"])
-}
-
