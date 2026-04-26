@@ -1,0 +1,54 @@
+http:
+  routers:
+    gitlab:
+      rule: "Host(`{{ polaris_gitlab_external_url | regex_replace('^https?://', '') }}`)"
+      entryPoints:
+        - websecure
+      service: gitlab
+      tls:
+        certResolver: letsencrypt
+
+    keycloak:
+      rule: "Host(`{{ polaris_keycloak_hostname }}`)"
+      entryPoints:
+        - websecure
+      service: keycloak
+      tls:
+        certResolver: letsencrypt
+
+    openbao:
+      rule: "Host(`{{ polaris_openbao_api_addr | regex_replace('^https?://', '') }}`)"
+      entryPoints:
+        - websecure
+      service: openbao
+      tls:
+        certResolver: letsencrypt
+
+    adguardhome:
+      rule: "Host(`{{ polaris_adguard_hostname }}`)"
+      entryPoints:
+        - websecure
+      service: adguardhome
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    gitlab:
+      loadBalancer:
+        servers:
+          - url: "http://gitlab"
+
+    keycloak:
+      loadBalancer:
+        servers:
+          - url: "http://keycloak:8080"
+
+    openbao:
+      loadBalancer:
+        servers:
+          - url: "http://openbao:8200"
+
+    adguardhome:
+      loadBalancer:
+        servers:
+          - url: "http://adguardhome:3000"

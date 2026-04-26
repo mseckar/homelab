@@ -1,0 +1,141 @@
+---
+- name: Provision Polaris with Podman Compose
+  hosts: polaris
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Assert RedHat-family host
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "RedHat"
+        fail_msg: "This playbook currently supports Fedora/CentOS/RHEL-family hosts only."
+
+    - name: Assert required Polaris variables are set
+      ansible.builtin.assert:
+        that:
+          - polaris_gitlab_external_url | length > 0
+          - polaris_gitlab_ssh_host | length > 0
+          - polaris_traefik_acme_email | length > 0
+          - polaris_adguard_hostname | length > 0
+          - polaris_keycloak_hostname | length > 0
+          - polaris_openbao_api_addr | length > 0
+          - polaris_gitlab_root_password is defined
+          - polaris_gitlab_root_password | length > 0
+          - polaris_gitlab_root_email is defined
+          - polaris_gitlab_root_email | length > 0
+          - polaris_keycloak_admin_user is defined
+          - polaris_keycloak_admin_user | length > 0
+          - polaris_keycloak_admin_password is defined
+          - polaris_keycloak_admin_password | length > 0
+          - polaris_keycloak_db_password is defined
+          - polaris_keycloak_db_password | length > 0
+        fail_msg: "Missing one or more required Polaris vars."
+      no_log: true
+
+  tasks:
+    - name: Install Podman packages
+      ansible.builtin.dnf:
+        name:
+          - podman
+          - podman-compose
+        state: present
+
+    - name: Create Polaris directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - "{{ polaris_base_dir }}"
+        - "{{ polaris_base_dir }}/config"
+        - "{{ polaris_base_dir }}/config/adguardhome"
+        - "{{ polaris_base_dir }}/config/openbao"
+        - "{{ polaris_base_dir }}/config/traefik"
+        - "{{ polaris_base_dir }}/data"
+        - "{{ polaris_base_dir }}/data/adguardhome"
+        - "{{ polaris_base_dir }}/data/traefik"
+        - "{{ polaris_base_dir }}/data/gitlab"
+        - "{{ polaris_base_dir }}/data/gitlab/config"
+        - "{{ polaris_base_dir }}/data/gitlab/logs"
+        - "{{ polaris_base_dir }}/data/gitlab/data"
+        - "{{ polaris_base_dir }}/data/keycloak-db"
+        - "{{ polaris_base_dir }}/data/openbao"
+
+    - name: Render Polaris compose file
+      ansible.builtin.template:
+        src: templates/polaris/compose.yml.j2
+        dest: "{{ polaris_base_dir }}/compose.yml"
+        mode: "0644"
+      notify: Restart polaris
+
+    - name: Render Traefik static config
+      ansible.builtin.template:
+        src: templates/polaris/traefik.yml.j2
+        dest: "{{ polaris_base_dir }}/config/traefik/traefik.yml"
+        mode: "0644"
+      notify: Restart polaris
+
+    - name: Render Traefik dynamic config
+      ansible.builtin.template:
+        src: templates/polaris/traefik-dynamic.yml.j2
+        dest: "{{ polaris_base_dir }}/config/traefik/dynamic.yml"
+        mode: "0644"
+      notify: Restart polaris
+
+    - name: Render AdGuard Home config
+      ansible.builtin.template:
+        src: templates/polaris/adguardhome.yml.j2
+        dest: "{{ polaris_base_dir }}/config/adguardhome/AdGuardHome.yaml"
+        mode: "0644"
+      notify: Restart polaris
+
+    - name: Ensure Traefik ACME storage file exists
+      ansible.builtin.file:
+        path: "{{ polaris_base_dir }}/data/traefik/acme.json"
+        state: touch
+        mode: "0600"
+
+    - name: Render Polaris env file
+      ansible.builtin.template:
+        src: templates/polaris/polaris.env.j2
+        dest: "{{ polaris_base_dir }}/.env"
+        mode: "0600"
+      no_log: true
+      notify: Restart polaris
+
+    - name: Render OpenBao server config
+      ansible.builtin.template:
+        src: templates/polaris/openbao.hcl.j2
+        dest: "{{ polaris_base_dir }}/config/openbao/openbao.hcl"
+        mode: "0644"
+      notify: Restart polaris
+
+    - name: Install systemd unit for Polaris
+      ansible.builtin.template:
+        src: templates/polaris/polaris.service.j2
+        dest: /etc/systemd/system/polaris.service
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart polaris
+
+    - name: Reload systemd before managing Polaris service
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Ensure Polaris service is enabled and started
+      ansible.builtin.systemd:
+        name: polaris.service
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart polaris
+      ansible.builtin.systemd:
+        name: polaris.service
+        state: restarted

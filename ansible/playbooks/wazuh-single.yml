@@ -7,11 +7,12 @@
     wazuh_ansible_dest: "{{ playbook_dir }}/../.deps/wazuh-ansible"
   tasks:
     - name: Ensure deps dir exists
-      file:
+      ansible.builtin.file:
         path: "{{ wazuh_ansible_dest | dirname }}"
         state: directory
+        mode: "0755"
     - name: Clone/update wazuh-ansible
-      git:
+      ansible.builtin.git:
         repo: "https://github.com/wazuh/wazuh-ansible.git"
         version: "{{ wazuh_ansible_version }}"
         dest: "{{ wazuh_ansible_dest }}"
@@ -23,7 +24,8 @@
   gather_facts: false
   tasks:
     - name: Verify openssl in PATH
-      ansible.builtin.shell: command -v openssl
+      ansible.builtin.command:
+        cmd: openssl version
       register: openssl_check
       changed_when: false
       failed_when: openssl_check.rc != 0
@@ -32,8 +34,8 @@
   hosts: localhost
   gather_facts: false
   vars:
-    wazuh_ip:   "{{ lookup('env','TF_VAR_wazuh_ip') }}"
-    ssh_user: "{{ lookup('env','TF_VAR_ssh_user') }}"
+    wazuh_ip: "{{ lookup('env', 'TF_VAR_wazuh_ip') }}"
+    ssh_user: "{{ lookup('env', 'TF_VAR_ssh_user') }}"
   tasks:
     - name: Add host to 'aio'
       ansible.builtin.add_host:
@@ -48,7 +50,8 @@
   gather_facts: false
   tasks:
     - name: Install Python 3 if missing
-      raw: test -x /usr/bin/python3 || (dnf -y install python3)
+      ansible.builtin.raw: test -x /usr/bin/python3 || (dnf -y install python3)
+      changed_when: false
 
 - name: Generate Wazuh certs
   hosts: aio
@@ -88,21 +91,25 @@
         role: indexer
 
   pre_tasks:
-    - set_fact:
-        wazuh_manager_api_user: "{{ lookup('env','WAZUH_API_USER') }}"
-      when: (lookup('env','WAZUH_API_USER') | default('')) | length > 0
+    - name: Set Wazuh manager API user from environment
+      ansible.builtin.set_fact:
+        wazuh_manager_api_user: "{{ lookup('env', 'WAZUH_API_USER') }}"
+      when: (lookup('env', 'WAZUH_API_USER') | default('')) | length > 0
       no_log: true
-    - set_fact:
-        wazuh_manager_api_password: "{{ lookup('env','WAZUH_API_PASS') }}"
-      when: (lookup('env','WAZUH_API_PASS') | default('')) | length > 0
+    - name: Set Wazuh manager API password from environment
+      ansible.builtin.set_fact:
+        wazuh_manager_api_password: "{{ lookup('env', 'WAZUH_API_PASS') }}"
+      when: (lookup('env', 'WAZUH_API_PASS') | default('')) | length > 0
       no_log: true
-    - set_fact:
-        wazuh_dashboard_username: "{{ lookup('env','WAZUH_DASH_USER') }}"
-      when: (lookup('env','WAZUH_DASH_USER') | default('')) | length > 0
+    - name: Set Wazuh dashboard username from environment
+      ansible.builtin.set_fact:
+        wazuh_dashboard_username: "{{ lookup('env', 'WAZUH_DASH_USER') }}"
+      when: (lookup('env', 'WAZUH_DASH_USER') | default('')) | length > 0
       no_log: true
-    - set_fact:
-        wazuh_dashboard_password: "{{ lookup('env','WAZUH_DASH_PASS') }}"
-      when: (lookup('env','WAZUH_DASH_PASS') | default('')) | length > 0
+    - name: Set Wazuh dashboard password from environment
+      ansible.builtin.set_fact:
+        wazuh_dashboard_password: "{{ lookup('env', 'WAZUH_DASH_PASS') }}"
+      when: (lookup('env', 'WAZUH_DASH_PASS') | default('')) | length > 0
       no_log: true
   tasks:
     - name: Install indexer
@@ -146,9 +153,10 @@
       register: set_dash_admin
       when: wazuh_dashboard_password is defined and (wazuh_dashboard_password | length) > 0
       changed_when: set_dash_admin.rc == 0
+      notify: Restart wazuh-dashboard
 
-    - name: Restart wazuh-dashboard if anything changed
+  handlers:
+    - name: Restart wazuh-dashboard
       ansible.builtin.service:
         name: wazuh-dashboard
         state: restarted
-      when: set_dash_admin is changed
