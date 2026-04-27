@@ -1,0 +1,130 @@
+---
+- name: Bootstrap a fresh RedHat-family host
+  hosts: all
+  become: true
+  gather_facts: false
+
+  vars:
+    bootstrap_upgrade_packages: true
+    bootstrap_reboot_if_needed: true
+    bootstrap_timezone: ""
+    bootstrap_base_packages:
+      - python3
+      - python3-libselinux
+      - sudo
+      - rsync
+      - git
+      - curl
+      - vim-enhanced
+    bootstrap_login_user: "{{ ansible_user }}"
+
+  pre_tasks:
+    - name: Ensure Python 3 is installed
+      ansible.builtin.raw: test -x /usr/bin/python3 || (dnf -y install python3)
+      changed_when: false
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+    - name: Assert RedHat-family host
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "RedHat"
+        fail_msg: "This bootstrap playbook currently supports Fedora/CentOS/RHEL-family
+          hosts only."
+
+  tasks:
+    - name: Refresh package metadata and apply upgrades
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest
+        update_cache: true
+      when: bootstrap_upgrade_packages
+
+    - name: Install baseline packages
+      ansible.builtin.dnf:
+        name: "{{ bootstrap_base_packages }}"
+        state: present
+
+    - name: Ensure Ansible automation user exists
+      ansible.builtin.user:
+        name: ansible
+        groups:
+          - wheel
+        append: true
+        shell: /bin/bash
+        create_home: true
+        state: present
+
+    - name: Check for source authorized_keys file
+      ansible.builtin.stat:
+        path: "/home/{{ bootstrap_login_user }}/.ssh/authorized_keys"
+      register: bootstrap_source_authorized_keys_stat
+
+    - name: Read source authorized_keys file
+      ansible.builtin.slurp:
+        src: "/home/{{ bootstrap_login_user }}/.ssh/authorized_keys"
+      register: bootstrap_source_authorized_keys
+      when: bootstrap_source_authorized_keys_stat.stat.exists
+
+    - name: Select automation keys from source authorized_keys
+      ansible.builtin.set_fact:
+        bootstrap_selected_authorized_keys: >-
+          {{
+            (
+              bootstrap_source_authorized_keys.content
+              | b64decode
+              | split('\n')
+              | map('trim')
+              | reject('equalto', '')
+              | reject('match', '^#')
+            )
+            | select('search', ' ansible')
+            | list
+          }}
+      when: bootstrap_source_authorized_keys_stat.stat.exists
+
+    - name: Assert an automation SSH key was found
+      ansible.builtin.assert:
+        that:
+          - bootstrap_selected_authorized_keys | default([]) | length > 0
+        fail_msg: >-
+          No SSH key tagged with 'ansible' was found in
+          /home/{{ bootstrap_login_user }}/.ssh/authorized_keys.
+          Add the Ansible public key to that account first, or adjust this playbook.
+
+    - name: Install selected SSH keys for Ansible automation user
+      ansible.posix.authorized_key:
+        user: ansible
+        key: "{{ item }}"
+        state: present
+      loop: "{{ bootstrap_selected_authorized_keys | default([]) }}"
+
+    - name: Allow passwordless sudo for Ansible automation user
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-ansible
+        content: "ansible ALL=(ALL) NOPASSWD:ALL\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Set timezone when requested
+      ansible.builtin.command:
+        cmd: timedatectl set-timezone {{ bootstrap_timezone | quote }}
+      when: bootstrap_timezone | length > 0
+
+    - name: Check whether a reboot is required
+      ansible.builtin.command:
+        cmd: needs-restarting -r
+      register: bootstrap_reboot_check
+      changed_when: false
+      failed_when: false
+
+    - name: Reboot after package updates when required
+      ansible.builtin.reboot:
+        msg: "Reboot triggered by bootstrap-redhat.yml after system updates"
+        reboot_timeout: 1800
+      when:
+        - bootstrap_reboot_if_needed
+        - bootstrap_reboot_check.rc == 1

@@ -90,15 +90,17 @@ Install collections before running playbooks:
 
 ```bash
 cd ansible
-ansible-galaxy collection install -r collections/requirements.yml
+ansible-galaxy collection install -r collections/requirements.yml -p collections
 ```
 
-If the repo is checked out in a world-writable path, Ansible may ignore `ansible.cfg`. In that case, it helps to pass temp and cache locations explicitly:
+For this repo layout, these environment variables make Ansible behave consistently:
 
 ```bash
 export HOME=/tmp
 export ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp
 export XDG_CACHE_HOME=/tmp/.cache
+export ANSIBLE_COLLECTIONS_PATH=$PWD/collections
+export ANSIBLE_ROLES_PATH=$PWD/roles:$PWD/.deps/wazuh-ansible/roles/wazuh
 ```
 
 If you do not want to export them globally, prefix them inline on each command.
@@ -122,23 +124,18 @@ Run it with:
 
 ```bash
 cd ansible
-HOME=/tmp \
 ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp \
 XDG_CACHE_HOME=/tmp/.cache \
+ANSIBLE_COLLECTIONS_PATH=$PWD/collections \
 ansible-playbook -i inventory/k3s.yml playbooks/k3s.yml
 ```
-
-What it applies from this repo:
-
-- cluster bootstrap configuration from `kubernetes/`
-- any manifests referenced in `extra_manifests`
 
 ## Pipeline 2: Polaris
 
 Polaris configures one host as a Podman Compose appliance. The playbook:
 
 - validates required variables
-- installs `podman` and `podman-compose`
+- installs `podman`, `python3-pip`, and the `podman-compose` provider
 - creates data/config directories under `polaris_base_dir`
 - renders stack configuration and the systemd unit
 - enables and starts `polaris.service`
@@ -150,6 +147,7 @@ Inventory:
 Secret example:
 
 - [ansible/inventory/group_vars/polaris/secrets.example.yml](ansible/inventory/group_vars/polaris/secrets.example.yml)
+- Optional first-use bootstrap: [ansible/playbooks/bootstrap-redhat.yml](ansible/playbooks/bootstrap-redhat.yml)
 
 Recommended setup:
 
@@ -162,25 +160,45 @@ Then edit the copied file with real values for:
 
 - `polaris_gitlab_root_password`
 - `polaris_gitlab_root_email`
+- `polaris_gitlab_worker_token` if you enable the GitLab worker
 - `polaris_keycloak_admin_user`
 - `polaris_keycloak_admin_password`
 - `polaris_keycloak_db_password`
-
-Run it with:
 
 ```bash
 cd ansible
 HOME=/tmp \
 ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp \
 XDG_CACHE_HOME=/tmp/.cache \
+ANSIBLE_COLLECTIONS_PATH=$PWD/collections \
+ansible-playbook -i inventory/polaris.yml playbooks/bootstrap-redhat.yml \
+  -u bootstrap-user
+```
+
+What the bootstrap playbook prepares:
+
+- installs Python 3 if the host is too minimal for normal Ansible modules
+- upgrades the system with `dnf`
+- installs baseline admin packages
+- creates the `ansible` user with `wheel` membership
+- copies the SSH key tagged `ansible` from the connected user's `authorized_keys` into `ansible`
+- grants passwordless sudo to the `ansible` user
+- reboots automatically if updates require it
+
+Run it with:
+
+```bash
+cd ansible
+ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp \
+XDG_CACHE_HOME=/tmp/.cache \
+ANSIBLE_COLLECTIONS_PATH=$PWD/collections \
 ansible-playbook -i inventory/polaris.yml playbooks/polaris.yml
 ```
 
-If you keep secrets in a different file, pass them explicitly:
-
-```bash
-ansible-playbook -i inventory/polaris.yml playbooks/polaris.yml -e @/path/to/private-vars.yml
-```
+For internal lab testing with made-up hostnames such as `gitops.local`, leave
+`polaris_traefik_tls_mode: "selfsigned"` in the inventory. Traefik will serve
+HTTPS with its default self-signed certificate, so browsers will warn but the
+stack will be reachable without public DNS or ACME validation.
 
 ## Pipeline 3: Wazuh Single Node
 
@@ -197,22 +215,6 @@ Main inputs come from environment variables:
 - `WAZUH_DASH_USER`
 - `WAZUH_DASH_PASS`
 
-Example run:
-
-```bash
-cd ansible
-TF_VAR_wazuh_ip=10.0.20.80 \
-TF_VAR_ssh_user=ansible \
-TF_VAR_name_prefix=lab \
-WAZUH_NODE_NAME=node-1 \
-WAZUH_DASH_USER=admin \
-WAZUH_DASH_PASS='replace-me' \
-HOME=/tmp \
-ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp \
-XDG_CACHE_HOME=/tmp/.cache \
-ANSIBLE_ROLES_PATH=$PWD/roles:$PWD/.deps/wazuh-ansible/roles/wazuh \
-ansible-playbook -i inventory/empty.yml playbooks/wazuh-single.yml
-```
 
 ## Validation and Linting
 
@@ -231,6 +233,7 @@ cd ansible
 HOME=/tmp \
 ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp \
 XDG_CACHE_HOME=/tmp/.cache \
+ANSIBLE_COLLECTIONS_PATH=$PWD/collections \
 ANSIBLE_ROLES_PATH=$PWD/roles:$PWD/.deps/wazuh-ansible/roles/wazuh \
 ansible-lint playbooks/*.yml
 ```
@@ -240,6 +243,7 @@ cd ansible
 HOME=/tmp \
 ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp \
 XDG_CACHE_HOME=/tmp/.cache \
+ANSIBLE_COLLECTIONS_PATH=$PWD/collections \
 ANSIBLE_ROLES_PATH=$PWD/roles:$PWD/.deps/wazuh-ansible/roles/wazuh \
 ansible-lint inventory/*.yml
 ```
@@ -248,25 +252,7 @@ Syntax checks:
 
 ```bash
 cd ansible
-HOME=/tmp ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp ansible-playbook --syntax-check playbooks/k3s.yml -i inventory/k3s.yml
-HOME=/tmp ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp ansible-playbook --syntax-check playbooks/polaris.yml -i inventory/polaris.yml
-HOME=/tmp ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp ANSIBLE_ROLES_PATH=$PWD/roles:$PWD/.deps/wazuh-ansible/roles/wazuh ansible-playbook --syntax-check playbooks/wazuh-single.yml -i inventory/empty.yml
+HOME=/tmp ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp ANSIBLE_COLLECTIONS_PATH=$PWD/collections ansible-playbook --syntax-check playbooks/k3s.yml -i inventory/k3s.yml
+HOME=/tmp ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp ANSIBLE_COLLECTIONS_PATH=$PWD/collections ansible-playbook --syntax-check playbooks/polaris.yml -i inventory/polaris.yml
+HOME=/tmp ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp ANSIBLE_COLLECTIONS_PATH=$PWD/collections ANSIBLE_ROLES_PATH=$PWD/roles:$PWD/.deps/wazuh-ansible/roles/wazuh ansible-playbook --syntax-check playbooks/wazuh-single.yml -i inventory/empty.yml
 ```
-
-## Suggested Run Order
-
-For a fresh environment, the least surprising order is:
-
-1. Provision compute with Terraform in `terraform/proxmox/`.
-2. Install Ansible collections from `ansible/collections/requirements.yml`.
-3. Run either:
-   - the K3s pipeline for cluster infrastructure
-   - the Polaris pipeline for the single-host application stack
-   - the Wazuh pipeline for security monitoring
-4. Re-run lint and syntax checks after changing inventories, templates, or playbooks.
-
-## Notes
-
-- The K3s pipeline depends on the `k3s.orchestration` collection being installed in your normal Ansible collection path.
-- The Wazuh pipeline clones upstream content into `ansible/.deps/` during execution.
-- The Polaris playbook is currently targeted at Red Hat-family hosts only.

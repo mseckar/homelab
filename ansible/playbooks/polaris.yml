@@ -5,6 +5,16 @@
   gather_facts: true
 
   pre_tasks:
+    - name: Check whether Polaris service already exists
+      ansible.builtin.stat:
+        path: /etc/systemd/system/polaris.service
+      register: polaris_service_unit
+
+    - name: Check whether AdGuard Home config already exists
+      ansible.builtin.stat:
+        path: "{{ polaris_base_dir }}/config/adguardhome/AdGuardHome.yaml"
+      register: polaris_adguard_config
+
     - name: Assert RedHat-family host
       ansible.builtin.assert:
         that:
@@ -15,8 +25,8 @@
       ansible.builtin.assert:
         that:
           - polaris_gitlab_external_url | length > 0
-          - polaris_gitlab_ssh_host | length > 0
-          - polaris_traefik_acme_email | length > 0
+          - polaris_traefik_tls_mode in ['selfsigned', 'letsencrypt', 'disabled']
+          - polaris_traefik_tls_mode != 'letsencrypt' or polaris_traefik_acme_email | length > 0
           - polaris_adguard_hostname | length > 0
           - polaris_keycloak_hostname | length > 0
           - polaris_openbao_api_addr | length > 0
@@ -30,6 +40,10 @@
           - polaris_keycloak_admin_password | length > 0
           - polaris_keycloak_db_password is defined
           - polaris_keycloak_db_password | length > 0
+          - not (polaris_gitlab_worker_enabled | default(false)) or (
+              polaris_gitlab_worker_token is defined and
+              polaris_gitlab_worker_token | length > 0
+            )
         fail_msg: "Missing one or more required Polaris vars."
       no_log: true
 
@@ -38,8 +52,16 @@
       ansible.builtin.dnf:
         name:
           - podman
-          - podman-compose
+          - python3-pip
         state: present
+
+    - name: Install podman-compose provider
+      ansible.builtin.pip:
+        name: podman-compose
+        state: present
+        executable: pip3
+      environment:
+        PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
     - name: Create Polaris directories
       ansible.builtin.file:
@@ -50,6 +72,7 @@
         - "{{ polaris_base_dir }}"
         - "{{ polaris_base_dir }}/config"
         - "{{ polaris_base_dir }}/config/adguardhome"
+        - "{{ polaris_base_dir }}/config/gitlab-runner"
         - "{{ polaris_base_dir }}/config/openbao"
         - "{{ polaris_base_dir }}/config/traefik"
         - "{{ polaris_base_dir }}/data"
@@ -59,8 +82,16 @@
         - "{{ polaris_base_dir }}/data/gitlab/config"
         - "{{ polaris_base_dir }}/data/gitlab/logs"
         - "{{ polaris_base_dir }}/data/gitlab/data"
+        - "{{ polaris_base_dir }}/data/gitlab-runner"
+        - "{{ polaris_base_dir }}/data/gitlab-runner/cache"
         - "{{ polaris_base_dir }}/data/keycloak-db"
         - "{{ polaris_base_dir }}/data/openbao"
+
+    - name: Ensure Podman API socket is enabled
+      ansible.builtin.systemd:
+        name: podman.socket
+        enabled: true
+        state: started
 
     - name: Render Polaris compose file
       ansible.builtin.template:
@@ -68,18 +99,12 @@
         dest: "{{ polaris_base_dir }}/compose.yml"
         mode: "0644"
       notify: Restart polaris
+      when: true
 
     - name: Render Traefik static config
       ansible.builtin.template:
         src: templates/polaris/traefik.yml.j2
         dest: "{{ polaris_base_dir }}/config/traefik/traefik.yml"
-        mode: "0644"
-      notify: Restart polaris
-
-    - name: Render Traefik dynamic config
-      ansible.builtin.template:
-        src: templates/polaris/traefik-dynamic.yml.j2
-        dest: "{{ polaris_base_dir }}/config/traefik/dynamic.yml"
         mode: "0644"
       notify: Restart polaris
 
@@ -89,6 +114,7 @@
         dest: "{{ polaris_base_dir }}/config/adguardhome/AdGuardHome.yaml"
         mode: "0644"
       notify: Restart polaris
+      when: not polaris_adguard_config.stat.exists
 
     - name: Ensure Traefik ACME storage file exists
       ansible.builtin.file:
@@ -111,6 +137,15 @@
         mode: "0644"
       notify: Restart polaris
 
+    - name: Render GitLab worker config
+      ansible.builtin.template:
+        src: templates/polaris/gitlab-runner-config.toml.j2
+        dest: "{{ polaris_base_dir }}/config/gitlab-runner/config.toml"
+        mode: "0600"
+      no_log: true
+      notify: Restart polaris
+      when: polaris_gitlab_worker_enabled | default(false)
+
     - name: Install systemd unit for Polaris
       ansible.builtin.template:
         src: templates/polaris/polaris.service.j2
@@ -119,6 +154,10 @@
       notify:
         - Reload systemd
         - Restart polaris
+
+    - name: Flush handlers only when Polaris already existed
+      ansible.builtin.meta: flush_handlers
+      when: polaris_service_unit.stat.exists
 
     - name: Reload systemd before managing Polaris service
       ansible.builtin.systemd:
@@ -136,6 +175,9 @@
         daemon_reload: true
 
     - name: Restart polaris
-      ansible.builtin.systemd:
-        name: polaris.service
-        state: restarted
+      ansible.builtin.command:
+        cmd: /usr/bin/podman compose -f {{ polaris_base_dir }}/compose.yml up -d --remove-orphans
+      args:
+        chdir: "{{ polaris_base_dir }}"
+      environment:
+        PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
