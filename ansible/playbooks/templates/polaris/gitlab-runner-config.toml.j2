@@ -1,0 +1,19 @@
+concurrent = {{ polaris_gitlab_worker_concurrent }}
+check_interval = 0
+
+[[runners]]
+  name = "{{ polaris_gitlab_worker_name }}"
+  url = "{{ polaris_gitlab_worker_url }}"
+  token = "{{ polaris_gitlab_worker_token }}"
+  executor = "docker"
+  clone_url = "{{ polaris_gitlab_worker_clone_url }}"
+  environment = ["FF_NETWORK_PER_BUILD=1"]
+
+  [runners.docker]
+    host = "unix:///var/run/docker.sock"
+    tls_verify = false
+    image = "{{ polaris_gitlab_worker_default_image }}"
+    privileged = {{ polaris_gitlab_worker_privileged | string | lower }}
+    network_mode = "polaris"
+    pull_policy = "{{ polaris_gitlab_worker_pull_policy }}"
+    volumes = ["/cache"]
