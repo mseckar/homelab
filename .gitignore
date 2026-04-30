@@ -51,3 +51,5 @@ ansible/inventory/group_vars/**/secrets.yaml
 # Local Ansible runtime artifacts
 ansible/collections/ansible_collections/
 ansible/.deps/
+
+.codex

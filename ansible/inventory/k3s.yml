@@ -14,5 +14,12 @@ k3s_cluster:
     api_endpoint: "{{ hostvars[groups['server'][0]]['ansible_host'] |
       default(groups['server'][0]) }}"
     extra_manifests:
-      - ../../kubernetes/traefik/traefik-helm-config.yml
-      - ../../kubernetes/hello-world/hello-world.yml
+      - "{{ inventory_dir }}/../../kubernetes/traefik/traefik-helm-config.yml"
+      - "{{ inventory_dir }}/../../kubernetes/hello-world/hello-world.yml"
+
+    flux_enabled: true
+    flux_github_repo_url: "ssh://git@github.com/mseckar/homelab.git"
+    flux_github_branch: main
+    flux_github_private_key_file: "/home/kali/.ssh/ansible"
+    flux_cluster_path: ./kubernetes
+    flux_sync_interval: 10m0s
