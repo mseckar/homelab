@@ -96,6 +96,61 @@ export KUBECONFIG=~/.kube/polaris-k3s.yaml
 kubectl get nodes
 ```
 
+### OpenBao Secrets
+
+The `kubernetes/openbao` bundle installs External Secrets Operator in K3s and
+points it at the OpenBao instance managed by Polaris at `https://bao.gitops.local`.
+
+On Polaris, initialize and unseal OpenBao once if you have not already:
+
+```bash
+podman exec openbao bao operator init -key-shares=1 -key-threshold=1
+podman exec openbao bao operator unseal '<unseal-key>'
+```
+
+Create a read-only token for External Secrets Operator:
+
+```bash
+podman exec openbao env BAO_TOKEN='<root-token>' bao secrets enable -path=secret kv-v2
+podman exec -i openbao env BAO_TOKEN='<root-token>' bao policy write external-secrets - <<'EOF'
+path "secret/data/*" {
+  capabilities = ["read"]
+}
+
+path "secret/metadata/*" {
+  capabilities = ["read", "list"]
+}
+EOF
+podman exec openbao env BAO_TOKEN='<root-token>' bao token create -policy=external-secrets
+```
+
+Add the token to K3s as a bootstrap secret outside of git:
+
+```bash
+kubectl -n external-secrets create secret generic openbao-token --from-literal=token='<external-secrets-token>'
+```
+
+If Polaris is using self-signed TLS, also add the CA certificate that signs
+`bao.gitops.local`:
+
+```bash
+kubectl -n external-secrets create secret generic openbao-ca --from-file=ca.crt=/path/to/polaris-ca.crt
+```
+
+After External Secrets Operator has installed its CRDs, add
+`cluster-secret-store.yml` to
+[kubernetes/openbao/kustomization.yaml](kubernetes/openbao/kustomization.yaml).
+
+Then use [kubernetes/openbao/external-secret.example.yml](kubernetes/openbao/external-secret.example.yml)
+as the pattern for YAML-managed secrets. For example, this OpenBao entry:
+
+```bash
+podman exec openbao env BAO_TOKEN='<root-token>' bao kv put secret/hello-world username=demo password='change-me'
+```
+
+can be projected into a Kubernetes `Secret` by committing an `ExternalSecret`
+like the example file under the app namespace that needs it.
+
 ## Polaris
 
 Polaris configures one Red Hat-family host as a Podman Compose appliance.
