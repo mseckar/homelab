@@ -1,0 +1,71 @@
+# Copy to terraform.tfvars or pass with -var-file.
+# Keep real tfvars files private; they contain API tokens and SSH keys.
+
+pm_api_url          = "https://proxmox.example.com/api2/json"
+pm_api_token_id     = "terraform@pve!token-name"
+pm_api_token_secret = "replace-with-proxmox-api-token-secret"
+pm_tls_insecure     = false
+
+target_node = "pve"
+name_prefix = "lab"
+ssh_user    = "admin"
+
+ssh_public_keys = [
+  "ssh-ed25519 AAAA... workstation",
+  "ssh-ed25519 AAAA... ansible",
+]
+
+vm_instances = {
+  k3s = {
+    enabled     = true
+    cpu         = 4
+    ram         = 4096
+    disk        = 100
+    ip          = "192.0.2.70"
+    gateway     = "192.0.2.1"
+    dns_servers = "192.0.2.53"
+    tags        = ["kubernetes"]
+  }
+
+  polaris = {
+    enabled     = true
+    cpu         = 4
+    ram         = 16000
+    disk        = 300
+    ip          = "192.0.2.90"
+    gateway     = "192.0.2.1"
+    dns_servers = "192.0.2.53"
+    tags        = ["podman"]
+  }
+
+  satisfactory = {
+    enabled     = false
+    cpu         = 6
+    ram         = 12288
+    disk        = 100
+    ip          = "192.0.2.100"
+    gateway     = "192.0.2.1"
+    dns_servers = "192.0.2.53"
+    tags        = ["podman", "game"]
+  }
+}
+
+lxc_instances = {
+  media = {
+    enabled          = false
+    cpu              = 4
+    ram              = 4096
+    disk             = 100
+    bridge           = "vmbr0"
+    vlan             = 40
+    ip_cidr          = "192.0.2.80/24"
+    gateway          = "192.0.2.1"
+    dns_servers      = "192.0.2.53"
+    start            = true
+    unprivileged     = true
+    features_nesting = true
+    features_keyctl  = true
+    features_fuse    = true
+    tags             = ["media"]
+  }
+}

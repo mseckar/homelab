@@ -29,7 +29,7 @@
     - name: Assert RedHat-family host
       ansible.builtin.assert:
         that:
-          - ansible_os_family == "RedHat"
+          - ansible_facts['os_family'] == "RedHat"
         fail_msg: "This bootstrap playbook currently supports Fedora/CentOS/RHEL-family
           hosts only."
 

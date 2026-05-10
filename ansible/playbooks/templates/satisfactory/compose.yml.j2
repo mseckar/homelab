@@ -1,0 +1,17 @@
+services:
+  satisfactory-server:
+    container_name: "{{ satisfactory_container_name }}"
+    hostname: "{{ satisfactory_container_name }}"
+    image: "{{ satisfactory_image }}"
+    ports:
+      - "7777:7777/tcp"
+      - "7777:7777/udp"
+      - "8888:8888/tcp"
+    volumes:
+      - "{{ satisfactory_config_dir }}:/config:Z"
+    environment:
+      MAXPLAYERS: "{{ satisfactory_maxplayers }}"
+      PGID: "{{ satisfactory_pgid }}"
+      PUID: "{{ satisfactory_puid }}"
+      STEAMBETA: "{{ satisfactory_steambeta | ternary('true', 'false') }}"
+    restart: unless-stopped

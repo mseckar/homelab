@@ -1,9 +1,5 @@
 ---
 polaris:
-  hosts:
-    polaris:
-      ansible_host: 10.0.20.90
-
   vars:
     ansible_port: 22
     ansible_user: ansible
