@@ -52,4 +52,5 @@ ansible/inventory/group_vars/**/secrets.yaml
 ansible/collections/ansible_collections/
 ansible/.deps/
 
+__pycache__/
 .codex

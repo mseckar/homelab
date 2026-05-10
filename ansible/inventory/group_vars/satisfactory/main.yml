@@ -1,0 +1,9 @@
+---
+satisfactory_base_dir: /opt/satisfactory
+satisfactory_config_dir: "{{ satisfactory_base_dir }}/config"
+
+satisfactory_container_name: satisfactory-server
+satisfactory_maxplayers: 4
+satisfactory_puid: 1000
+satisfactory_pgid: 1000
+satisfactory_steambeta: false

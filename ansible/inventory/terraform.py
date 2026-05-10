@@ -51,7 +51,14 @@ def terraform_output():
 
 
 def empty_inventory():
-    return {"_meta": {"hostvars": {}}, "all": {"children": ["all_vms"]}, "all_vms": {"hosts": []}}
+    return {
+        "_meta": {"hostvars": {}},
+        "all": {"children": ["all_vms", "k3s_cluster"]},
+        "all_vms": {"hosts": []},
+        "k3s_cluster": {"children": ["server", "agent"]},
+        "server": {"hosts": []},
+        "agent": {"hosts": []},
+    }
 
 
 def build_inventory(vms):
@@ -61,7 +68,7 @@ def build_inventory(vms):
         hostname = vm["name"]
         hostvars = {
             "ansible_host": vm["ansible_host"],
-            "ansible_user": vm["ansible_user"],
+            "proxmox_cloudinit_user": vm["ansible_user"],
             "proxmox_vm_key": vm["vm_key"],
             "proxmox_vm_name": vm["name"],
             "proxmox_vm_tags": vm["tags"],
@@ -69,6 +76,8 @@ def build_inventory(vms):
 
         inventory["_meta"]["hostvars"][hostname] = hostvars
         inventory["all_vms"]["hosts"].append(hostname)
+        if "kubernetes" in vm["tags"]:
+            inventory["server"]["hosts"].append(hostname)
 
         group_names = {key}
         group_names.update(f"tag_{tag}" for tag in vm["tags"])

@@ -1,0 +1,22 @@
+---
+polaris_base_dir: /opt/polaris
+
+# Use "selfsigned" for internal testing, "letsencrypt" for public ACME-issued certs,
+# or "disabled" to serve plain HTTP only.
+polaris_traefik_tls_mode: "selfsigned"
+polaris_traefik_acme_email: "infra@example.com"
+polaris_adguard_hostname: "dns.gitops.local"
+polaris_adguard_upstream_dns:
+  - "1.1.1.1"
+  - "1.0.0.1"
+
+polaris_gitlab_external_url: "https://git.gitops.local"
+polaris_gitlab_trusted_proxies:
+  - "10.0.0.0/8"
+  - "172.16.0.0/12"
+  - "192.168.0.0/16"
+
+polaris_keycloak_hostname: "sso.gitops.local"
+polaris_openbao_api_addr: "https://bao.gitops.local"
+
+polaris_gitlab_worker_enabled: false

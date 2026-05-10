@@ -62,8 +62,8 @@ Generated groups:
 App inventories layer vars on top of Terraform-discovered hosts:
 
 ```bash
-ansible-playbook -i inventory/terraform.py -i inventory/polaris.yml playbooks/polaris.yml
-ansible-playbook -i inventory/terraform.py -i inventory/satisfactory.yml playbooks/satisfactory.yml
+ansible-playbook -i inventory/terraform.py playbooks/polaris.yml
+ansible-playbook -i inventory/terraform.py playbooks/satisfactory.yml
 ```
 
 ## Updates
@@ -88,19 +88,19 @@ installs the SSH key tagged `ansible`, and enables passwordless sudo.
 
 ## K3s
 
-Configure K3s vars in [ansible/inventory/k3s.yml](ansible/inventory/k3s.yml).
-Hosts come from Terraform VMs tagged `kubernetes`.
+K3s servers come from Terraform VMs tagged `kubernetes`. K3s vars live under
+[ansible/inventory/group_vars/k3s_cluster](ansible/inventory/group_vars/k3s_cluster).
 
 ```bash
 cd ansible
-ansible-playbook -i inventory/terraform.py -i inventory/k3s.yml playbooks/k3s.yml
+ansible-playbook -i inventory/terraform.py playbooks/k3s.yml
 ```
 
 Fetch kubeconfig:
 
 ```bash
 mkdir -p ~/.kube
-K3S_HOST="$(ansible-inventory -i inventory/terraform.py -i inventory/k3s.yml --list | jq -r '._meta.hostvars[(.tag_kubernetes.hosts[0])].ansible_host')"
+K3S_HOST="$(ansible-inventory -i inventory/terraform.py --list | python3 -c 'import json,sys; i=json.load(sys.stdin); h=i[\"server\"][\"hosts\"][0]; print(i[\"_meta\"][\"hostvars\"][h][\"ansible_host\"])')"
 ssh "ansible@${K3S_HOST}" 'sudo cat /etc/rancher/k3s/k3s.yaml' \
   | sed "s/127.0.0.1/${K3S_HOST}/g" > ~/.kube/polaris-k3s.yaml
 chmod 600 ~/.kube/polaris-k3s.yaml
@@ -124,7 +124,7 @@ flux bootstrap github \
 ```bash
 cd ansible
 cp inventory/group_vars/polaris/secrets.example.yml inventory/group_vars/polaris/secrets.yml
-ansible-playbook -i inventory/terraform.py -i inventory/polaris.yml playbooks/polaris.yml
+ansible-playbook -i inventory/terraform.py playbooks/polaris.yml
 ```
 
 For lab-only hostnames such as `gitops.local`, keep

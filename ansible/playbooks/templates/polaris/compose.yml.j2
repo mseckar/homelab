@@ -1,6 +1,6 @@
 services:
   traefik:
-    image: {{ polaris_traefik_image }}
+    image: docker.io/library/traefik:v3.4
     container_name: traefik
     restart: unless-stopped
     user: "0:0"
@@ -19,7 +19,7 @@ services:
       - polaris
 
   adguardhome:
-    image: {{ polaris_adguard_image }}
+    image: docker.io/adguard/adguardhome:v0.107.74
     container_name: adguardhome
     restart: unless-stopped
     ports:
@@ -47,7 +47,7 @@ services:
       - "traefik.http.services.adguardhome.loadbalancer.server.port=80"
 
   gitlab:
-    image: {{ polaris_gitlab_image }}
+    image: docker.io/gitlab/gitlab-ce:18.10.3-ce.0
     container_name: gitlab
     hostname: {{ polaris_gitlab_external_url | regex_replace('^https?://', '') }}
     restart: unless-stopped
@@ -55,7 +55,7 @@ services:
     env_file:
       - .env
     environment:
-      TZ: {{ polaris_timezone }}
+      TZ: {{ homelab_timezone }}
       GITLAB_OMNIBUS_CONFIG: |
         external_url '{{ polaris_gitlab_external_url }}'
         nginx['listen_port'] = 80
@@ -63,12 +63,12 @@ services:
         nginx['real_ip_trusted_addresses'] = {{ polaris_gitlab_trusted_proxies | to_json }}
         nginx['real_ip_header'] = 'X-Forwarded-For'
         nginx['real_ip_recursive'] = 'on'
-        gitlab_rails['gitlab_shell_ssh_port'] = {{ polaris_gitlab_ssh_port }}
+        gitlab_rails['gitlab_shell_ssh_port'] = 2222
         gitlab_rails['initial_root_password'] = ENV['GITLAB_ROOT_PASSWORD']
         gitlab_rails['initial_root_email'] = ENV['GITLAB_ROOT_EMAIL']
         letsencrypt['enable'] = false
     ports:
-      - "{{ polaris_gitlab_ssh_port }}:22"
+      - "2222:22"
     volumes:
       - ./data/gitlab/config:/etc/gitlab:Z
       - ./data/gitlab/logs:/var/log/gitlab:Z
@@ -93,7 +93,7 @@ services:
 {% if polaris_gitlab_worker_enabled | default(false) %}
 
   gitlab-worker:
-    image: {{ polaris_gitlab_worker_image }}
+    image: docker.io/gitlab/gitlab-runner:alpine-v18.10.1
     container_name: gitlab-worker
     restart: unless-stopped
     depends_on:
@@ -107,7 +107,7 @@ services:
 {% endif %}
 
   keycloak-db:
-    image: {{ polaris_postgres_image }}
+    image: docker.io/library/postgres:16
     container_name: keycloak-db
     restart: unless-stopped
     env_file:
@@ -122,7 +122,7 @@ services:
       - polaris
 
   keycloak:
-    image: {{ polaris_keycloak_image }}
+    image: quay.io/keycloak/keycloak:26.6.1
     container_name: keycloak
     restart: unless-stopped
     depends_on:
@@ -140,8 +140,8 @@ services:
       KC_DB_URL_DATABASE: keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
-      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD}
     networks:
       - polaris
     labels:
@@ -161,7 +161,7 @@ services:
       - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
 
   openbao:
-    image: {{ polaris_openbao_image }}
+    image: ghcr.io/openbao/openbao:2.4.4
     container_name: openbao
     restart: unless-stopped
     command:
