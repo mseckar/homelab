@@ -2,9 +2,10 @@
 k3s_cluster:
   children:
     server:
-      hosts:
-        k3s-server-1:
-          ansible_host: 10.0.20.70
+      children:
+        tag_kubernetes: {}
+    agent:
+      hosts: {}
 
   vars:
     ansible_port: 22
@@ -16,10 +17,3 @@ k3s_cluster:
     extra_manifests:
       - "{{ inventory_dir }}/../../kubernetes/traefik/traefik-helm-config.yml"
       - "{{ inventory_dir }}/../../kubernetes/hello-world/hello-world.yml"
-
-    flux_enabled: true
-    flux_github_repo_url: "ssh://git@github.com/mseckar/homelab.git"
-    flux_github_branch: main
-    flux_github_private_key_file: "/home/kali/.ssh/ansible"
-    flux_cluster_path: ./kubernetes
-    flux_sync_interval: 10m0s
