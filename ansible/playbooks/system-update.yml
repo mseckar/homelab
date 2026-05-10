@@ -35,7 +35,7 @@
     - name: Upgrade all RedHat-family packages
       ansible.builtin.dnf:
         name: "*"
-        state: latest
+        state: latest # noqa package-latest
         update_cache: true
 
   post_tasks:

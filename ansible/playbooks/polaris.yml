@@ -181,3 +181,4 @@
         chdir: "{{ polaris_base_dir }}"
       environment:
         PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+      changed_when: true

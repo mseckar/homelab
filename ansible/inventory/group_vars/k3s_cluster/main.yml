@@ -1,0 +1,8 @@
+---
+k3s_version: v1.35.3+k3s1
+token: "changeme-to-a-long-random-secret"
+api_endpoint: "{{ hostvars[groups['server'][0]]['ansible_host'] |
+  default(groups['server'][0]) }}"
+extra_manifests:
+  - "{{ playbook_dir }}/../../kubernetes/traefik/traefik-helm-config.yml"
+  - "{{ playbook_dir }}/../../kubernetes/hello-world/hello-world.yml"

@@ -7,7 +7,7 @@
   vars:
     bootstrap_upgrade_packages: true
     bootstrap_reboot_if_needed: true
-    bootstrap_timezone: ""
+    bootstrap_timezone: "{{ homelab_timezone | default('') }}"
     bootstrap_base_packages:
       - python3
       - python3-libselinux
@@ -37,7 +37,7 @@
     - name: Refresh package metadata and apply upgrades
       ansible.builtin.dnf:
         name: "*"
-        state: latest
+        state: latest # noqa package-latest
         update_cache: true
       when: bootstrap_upgrade_packages
 
@@ -109,10 +109,20 @@
         mode: "0440"
         validate: /usr/sbin/visudo -cf %s
 
+    - name: Check current timezone when requested
+      ansible.builtin.command:
+        cmd: timedatectl show --property=Timezone --value
+      register: bootstrap_current_timezone
+      changed_when: false
+      when: bootstrap_timezone | length > 0
+
     - name: Set timezone when requested
       ansible.builtin.command:
         cmd: timedatectl set-timezone {{ bootstrap_timezone | quote }}
-      when: bootstrap_timezone | length > 0
+      when:
+        - bootstrap_timezone | length > 0
+        - bootstrap_current_timezone.stdout != bootstrap_timezone
+      changed_when: true
 
     - name: Check whether a reboot is required
       ansible.builtin.command:
