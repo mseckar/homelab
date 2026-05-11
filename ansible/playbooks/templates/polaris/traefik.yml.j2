@@ -1,29 +1,29 @@
 entryPoints:
   web:
     address: ":80"
-{% if polaris_traefik_tls_mode != 'disabled' %}
     http:
       redirections:
         entryPoint:
           to: websecure
           scheme: https
-{% endif %}
-{% if polaris_traefik_tls_mode != 'disabled' %}
   websecure:
     address: ":443"
-{% endif %}
 
 providers:
   docker:
     endpoint: "unix:///var/run/docker.sock"
     exposedByDefault: false
 
-{% if polaris_traefik_tls_mode == 'letsencrypt' %}
+{% if polaris_traefik_tls_mode == 'cloudflare' %}
 certificatesResolvers:
-  letsencrypt:
+  cloudflare:
     acme:
       email: "{{ polaris_traefik_acme_email }}"
       storage: /data/acme.json
-      httpChallenge:
-        entryPoint: web
+      keyType: EC256
+      dnsChallenge:
+        provider: cloudflare
+        resolvers:
+          - "1.1.1.1:53"
+          - "1.0.0.1:53"
 {% endif %}

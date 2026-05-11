@@ -24,12 +24,16 @@
     - name: Assert required Polaris variables are set
       ansible.builtin.assert:
         that:
-          - polaris_gitlab_external_url | length > 0
-          - polaris_traefik_tls_mode in ['selfsigned', 'letsencrypt', 'disabled']
-          - polaris_traefik_tls_mode != 'letsencrypt' or polaris_traefik_acme_email | length > 0
+          - polaris_traefik_tls_mode in ['selfsigned', 'cloudflare']
+          - polaris_traefik_tls_mode != 'cloudflare' or polaris_traefik_acme_email | length > 0
           - polaris_adguard_hostname | length > 0
+          - polaris_gitlab_hostname | length > 0
           - polaris_keycloak_hostname | length > 0
-          - polaris_openbao_api_addr | length > 0
+          - polaris_openbao_hostname | length > 0
+          - not (polaris_adguard_hostname is regex('^https?://'))
+          - not (polaris_gitlab_hostname is regex('^https?://'))
+          - not (polaris_keycloak_hostname is regex('^https?://'))
+          - not (polaris_openbao_hostname is regex('^https?://'))
           - polaris_gitlab_root_password is defined
           - polaris_gitlab_root_password | length > 0
           - polaris_gitlab_root_email is defined
@@ -121,6 +125,7 @@
         path: "{{ polaris_base_dir }}/data/traefik/acme.json"
         state: touch
         mode: "0600"
+      when: polaris_traefik_tls_mode == 'cloudflare'
 
     - name: Render Polaris env file
       ansible.builtin.template:
