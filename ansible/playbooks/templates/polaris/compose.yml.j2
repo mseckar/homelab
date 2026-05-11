@@ -33,23 +33,17 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.adguardhome.rule=Host(`{{ polaris_adguard_hostname }}`)"
-{% if polaris_traefik_tls_mode == 'disabled' %}
-      - "traefik.http.routers.adguardhome.entrypoints=web"
-{% else %}
       - "traefik.http.routers.adguardhome.entrypoints=websecure"
-{% endif %}
-{% if polaris_traefik_tls_mode == 'letsencrypt' %}
       - "traefik.http.routers.adguardhome.tls=true"
-      - "traefik.http.routers.adguardhome.tls.certresolver=letsencrypt"
-{% elif polaris_traefik_tls_mode == 'selfsigned' %}
-      - "traefik.http.routers.adguardhome.tls=true"
+{% if polaris_traefik_tls_mode == 'cloudflare' %}
+      - "traefik.http.routers.adguardhome.tls.certresolver=cloudflare"
 {% endif %}
       - "traefik.http.services.adguardhome.loadbalancer.server.port=80"
 
   gitlab:
     image: docker.io/gitlab/gitlab-ce:18.10.3-ce.0
     container_name: gitlab
-    hostname: {{ polaris_gitlab_external_url | regex_replace('^https?://', '') }}
+    hostname: {{ polaris_gitlab_hostname }}
     restart: unless-stopped
     shm_size: "256m"
     env_file:
@@ -57,10 +51,10 @@ services:
     environment:
       TZ: {{ homelab_timezone }}
       GITLAB_OMNIBUS_CONFIG: |
-        external_url '{{ polaris_gitlab_external_url }}'
+        external_url 'https://{{ polaris_gitlab_hostname }}'
         nginx['listen_port'] = 80
         nginx['listen_https'] = false
-        nginx['real_ip_trusted_addresses'] = {{ polaris_gitlab_trusted_proxies | to_json }}
+        nginx['real_ip_trusted_addresses'] = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']
         nginx['real_ip_header'] = 'X-Forwarded-For'
         nginx['real_ip_recursive'] = 'on'
         gitlab_rails['gitlab_shell_ssh_port'] = 2222
@@ -77,17 +71,11 @@ services:
       - polaris
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.gitlab.rule=Host(`{{ polaris_gitlab_external_url | regex_replace('^https?://', '') }}`)"
-{% if polaris_traefik_tls_mode == 'disabled' %}
-      - "traefik.http.routers.gitlab.entrypoints=web"
-{% else %}
+      - "traefik.http.routers.gitlab.rule=Host(`{{ polaris_gitlab_hostname }}`)"
       - "traefik.http.routers.gitlab.entrypoints=websecure"
-{% endif %}
-{% if polaris_traefik_tls_mode == 'letsencrypt' %}
       - "traefik.http.routers.gitlab.tls=true"
-      - "traefik.http.routers.gitlab.tls.certresolver=letsencrypt"
-{% elif polaris_traefik_tls_mode == 'selfsigned' %}
-      - "traefik.http.routers.gitlab.tls=true"
+{% if polaris_traefik_tls_mode == 'cloudflare' %}
+      - "traefik.http.routers.gitlab.tls.certresolver=cloudflare"
 {% endif %}
       - "traefik.http.services.gitlab.loadbalancer.server.port=80"
 {% if polaris_gitlab_worker_enabled | default(false) %}
@@ -147,16 +135,10 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.keycloak.rule=Host(`{{ polaris_keycloak_hostname }}`)"
-{% if polaris_traefik_tls_mode == 'disabled' %}
-      - "traefik.http.routers.keycloak.entrypoints=web"
-{% else %}
       - "traefik.http.routers.keycloak.entrypoints=websecure"
-{% endif %}
-{% if polaris_traefik_tls_mode == 'letsencrypt' %}
       - "traefik.http.routers.keycloak.tls=true"
-      - "traefik.http.routers.keycloak.tls.certresolver=letsencrypt"
-{% elif polaris_traefik_tls_mode == 'selfsigned' %}
-      - "traefik.http.routers.keycloak.tls=true"
+{% if polaris_traefik_tls_mode == 'cloudflare' %}
+      - "traefik.http.routers.keycloak.tls.certresolver=cloudflare"
 {% endif %}
       - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
 
@@ -176,17 +158,11 @@ services:
       - polaris
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.openbao.rule=Host(`{{ polaris_openbao_api_addr | regex_replace('^https?://', '') }}`)"
-{% if polaris_traefik_tls_mode == 'disabled' %}
-      - "traefik.http.routers.openbao.entrypoints=web"
-{% else %}
+      - "traefik.http.routers.openbao.rule=Host(`{{ polaris_openbao_hostname }}`)"
       - "traefik.http.routers.openbao.entrypoints=websecure"
-{% endif %}
-{% if polaris_traefik_tls_mode == 'letsencrypt' %}
       - "traefik.http.routers.openbao.tls=true"
-      - "traefik.http.routers.openbao.tls.certresolver=letsencrypt"
-{% elif polaris_traefik_tls_mode == 'selfsigned' %}
-      - "traefik.http.routers.openbao.tls=true"
+{% if polaris_traefik_tls_mode == 'cloudflare' %}
+      - "traefik.http.routers.openbao.tls.certresolver=cloudflare"
 {% endif %}
       - "traefik.http.services.openbao.loadbalancer.server.port=8200"
 
