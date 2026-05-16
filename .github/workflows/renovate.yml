@@ -16,7 +16,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6.0.2
 
+      - name: Prepare Renovate temp directory
+        run: |
+          mkdir -p "${RUNNER_TEMP}/renovate-tmp"
+          chmod 700 "${RUNNER_TEMP}/renovate-tmp"
+
       - name: Run Renovate
         uses: renovatebot/github-action@v46.1.14
         with:
           token: ${{ secrets.RENOVATE_TOKEN }}
+          docker-volumes: |
+            ${{ runner.temp }}/renovate-tmp:/tmp:Z

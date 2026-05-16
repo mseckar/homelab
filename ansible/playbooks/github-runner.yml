@@ -96,6 +96,11 @@
         cmd: /opt/github-runner/bin/installdependencies.sh
       changed_when: false
 
+    - name: Verify GitHub runner service entrypoint is available
+      ansible.builtin.command:
+        cmd: test -x /opt/github-runner/run.sh
+      changed_when: false
+
     - name: Verify Docker-compatible Podman CLI is available
       ansible.builtin.command:
         cmd: docker --version
