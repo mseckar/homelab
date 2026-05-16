@@ -14,6 +14,9 @@ TimeoutStopSec=5min
 Restart=always
 RestartSec=10
 Environment=HOME=/home/github-runner
+Environment=XDG_RUNTIME_DIR=/run/github-runner
+RuntimeDirectory=github-runner
+RuntimeDirectoryMode=0700
 
 [Install]
 WantedBy=multi-user.target

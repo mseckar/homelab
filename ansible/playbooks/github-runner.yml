@@ -40,6 +40,7 @@
           - libicu
           - openssl
           - podman
+          - podman-docker
           - buildah
           - fuse-overlayfs
           - shadow-utils
@@ -93,6 +94,13 @@
     - name: Install GitHub runner runtime dependencies
       ansible.builtin.command:
         cmd: /opt/github-runner/bin/installdependencies.sh
+      changed_when: false
+
+    - name: Verify Docker-compatible Podman CLI is available
+      ansible.builtin.command:
+        cmd: docker --version
+      become: true
+      become_user: github-runner
       changed_when: false
 
     - name: Configure GitHub runner
