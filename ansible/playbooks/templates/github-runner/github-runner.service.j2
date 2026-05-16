@@ -1,0 +1,19 @@
+[Unit]
+Description=GitHub Actions runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=github-runner
+Group=github-runner
+WorkingDirectory=/opt/github-runner
+ExecStart=/opt/github-runner/runsvc.sh
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+Restart=always
+RestartSec=10
+Environment=HOME=/home/github-runner
+
+[Install]
+WantedBy=multi-user.target

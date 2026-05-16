@@ -1,0 +1,150 @@
+---
+- name: Provision GitHub Actions self-hosted runner
+  hosts: github_runner
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Assert RedHat-family host
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == "RedHat"
+        fail_msg: "This playbook currently supports Fedora/CentOS/RHEL-family hosts only."
+
+    - name: Check whether GitHub runner is already configured
+      ansible.builtin.stat:
+        path: /opt/github-runner/.runner
+      register: github_runner_config
+
+    - name: Assert required GitHub runner variables are set
+      ansible.builtin.assert:
+        that:
+          - github_runner_url | length > 0
+          - github_runner_url is regex('^https://github.com/.+')
+          - github_runner_version | length > 0
+          - github_runner_config.stat.exists or github_runner_token | length > 0
+        fail_msg: >-
+          github_runner_url is required. github_runner_token is required only for
+          initial registration, when /opt/github-runner/.runner does not exist.
+      no_log: true
+
+  tasks:
+    - name: Install GitHub runner base packages
+      ansible.builtin.dnf:
+        name:
+          - ca-certificates
+          - curl
+          - git
+          - gzip
+          - jq
+          - libicu
+          - openssl
+          - podman
+          - buildah
+          - fuse-overlayfs
+          - shadow-utils
+          - skopeo
+          - slirp4netns
+          - tar
+          - unzip
+          - zlib
+        state: present
+
+    - name: Ensure GitHub runner group exists
+      ansible.builtin.group:
+        name: github-runner
+        state: present
+
+    - name: Ensure GitHub runner user exists
+      ansible.builtin.user:
+        name: github-runner
+        group: github-runner
+        home: /home/github-runner
+        shell: /bin/bash
+        create_home: true
+        state: present
+
+    - name: Create GitHub runner directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: github-runner
+        group: github-runner
+        mode: "0755"
+      loop:
+        - /opt/github-runner
+        - /opt/github-runner/_work
+
+    - name: Download GitHub Actions runner archive
+      ansible.builtin.get_url:
+        url: "https://github.com/actions/runner/releases/download/v{{ github_runner_version }}/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+        dest: "/tmp/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+        mode: "0644"
+
+    - name: Extract GitHub Actions runner
+      ansible.builtin.unarchive:
+        src: "/tmp/actions-runner-linux-x64-{{ github_runner_version }}.tar.gz"
+        dest: /opt/github-runner
+        remote_src: true
+        owner: github-runner
+        group: github-runner
+        creates: /opt/github-runner/config.sh
+
+    - name: Install GitHub runner runtime dependencies
+      ansible.builtin.command:
+        cmd: /opt/github-runner/bin/installdependencies.sh
+      changed_when: false
+
+    - name: Configure GitHub runner
+      ansible.builtin.command:
+        argv: >-
+          {{
+            [
+              '/opt/github-runner/config.sh',
+              '--unattended',
+              '--url',
+              github_runner_url,
+              '--token',
+              github_runner_token,
+              '--name',
+              inventory_hostname,
+              '--labels',
+              'self-hosted,linux,x64,podman',
+              '--work',
+              '/opt/github-runner/_work',
+              '--replace'
+            ]
+          }}
+      args:
+        chdir: /opt/github-runner
+        creates: /opt/github-runner/.runner
+      become: true
+      become_user: github-runner
+      no_log: true
+
+    - name: Install GitHub runner systemd service
+      ansible.builtin.template:
+        src: templates/github-runner/github-runner.service.j2
+        dest: /etc/systemd/system/github-runner.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Reload systemd
+        - Restart github-runner
+
+    - name: Ensure GitHub runner service is enabled and started
+      ansible.builtin.systemd:
+        name: github-runner.service
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Restart github-runner
+      ansible.builtin.systemd:
+        name: github-runner.service
+        state: restarted

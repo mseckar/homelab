@@ -27,6 +27,17 @@ vm_instances = {
     tags        = ["kubernetes"]
   }
 
+  github-runner = {
+    enabled     = true
+    cpu         = 4
+    ram         = 4096
+    disk        = 100
+    ip          = "192.0.2.80"
+    gateway     = "192.0.2.1"
+    dns_servers = "192.0.2.53"
+    tags        = ["podman", "ci", "runner"]
+  }
+
   polaris = {
     enabled     = true
     cpu         = 4

@@ -18,6 +18,7 @@ cd ansible
 ansible-galaxy collection install -r collections/requirements.yml -p collections
 
 export HOME=/tmp
+export ANSIBLE_CONFIG=$PWD/ansible.cfg
 export ANSIBLE_LOCAL_TEMP=/tmp/.ansible/tmp
 export XDG_CACHE_HOME=/tmp/.cache
 export ANSIBLE_COLLECTIONS_PATH=$PWD/collections
@@ -62,6 +63,7 @@ Generated groups:
 App inventories layer vars on top of Terraform-discovered hosts:
 
 ```bash
+ansible-playbook -i inventory/terraform.py playbooks/github-runner.yml
 ansible-playbook -i inventory/terraform.py playbooks/polaris.yml
 ansible-playbook -i inventory/terraform.py playbooks/satisfactory.yml
 ```
@@ -85,6 +87,22 @@ ansible-playbook -i inventory/terraform.py playbooks/bootstrap-redhat.yml --limi
 
 The bootstrap playbook installs baseline packages, creates the `ansible` user,
 installs the SSH key tagged `ansible`, and enables passwordless sudo.
+
+## GitHub Runner
+
+The GitHub runner VM is provisioned from the Terraform `github-runner` VM key,
+which appears in Ansible as the `github_runner` group.
+
+```bash
+cd ansible
+cp inventory/group_vars/github_runner/secrets.example.yml inventory/group_vars/github_runner/secrets.yml
+# edit github_runner_url and github_runner_token
+ansible-playbook -i inventory/terraform.py playbooks/github-runner.yml
+```
+
+The registration token is required only for the first run, before
+`/opt/github-runner/.runner` exists. The playbook installs Podman, Buildah, and
+Skopeo for rootless container builds without exposing a Docker socket.
 
 ## K3s
 
