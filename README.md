@@ -102,7 +102,9 @@ ansible-playbook -i inventory/terraform.py playbooks/github-runner.yml
 
 The registration token is required only for the first run, before
 `/opt/github-runner/.runner` exists. The playbook installs Podman, Buildah, and
-Skopeo for rootless container builds without exposing a Docker socket.
+Skopeo for rootless container builds without exposing a Docker socket. It also
+installs the Docker-compatible Podman wrapper so Docker-based GitHub Actions can
+run containers on the runner VM.
 
 ## K3s
 
