@@ -25,10 +25,7 @@ variable "ipconfig0" {
   type    = string
   default = "ip=dhcp"
 }
-variable "dns_servers" {
-  type    = string
-  default = "10.0.20.30"
-} # e.g. "1.1.1.1,9.9.9.9"
+variable "dns_servers" { type = string }
 
 variable "tags" {
   type    = list(string)
