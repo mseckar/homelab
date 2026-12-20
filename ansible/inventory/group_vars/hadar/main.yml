@@ -1,0 +1,11 @@
+---
+# Bootstrap first; app dependencies are installed by the application playbook.
+hadar_lan_interface: "{{ ansible_facts['default_ipv4']['interface'] }}"
+
+hadar_matter_ports: ["5540-5599"]
+
+# Enable after HA onboarding, once a long-lived access token exists.
+hadar_matter_enabled: true
+hadar_matter_web_port: 8482
+
+hadar_vpn_profile_file: "{{ playbook_dir }}/../files/hadar/client.ovpn"
