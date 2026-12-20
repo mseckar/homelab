@@ -30,20 +30,6 @@
       changed_when: false
       failed_when: openssl_check.rc != 0
 
-- name: Register Wazuh single-node host
-  hosts: localhost
-  gather_facts: false
-  vars:
-    wazuh_ip: "{{ lookup('env', 'TF_VAR_wazuh_ip') }}"
-    ssh_user: "{{ lookup('env', 'TF_VAR_ssh_user') }}"
-  tasks:
-    - name: Add host to 'aio'
-      ansible.builtin.add_host:
-        name: wazuh
-        ansible_host: "{{ wazuh_ip }}"
-        ansible_user: "{{ ssh_user }}"
-        groups: [aio]
-
 - name: Ensure Python on remote
   hosts: wazuh
   become: true
@@ -54,14 +40,14 @@
       changed_when: false
 
 - name: Generate Wazuh certs
-  hosts: aio
+  hosts: wazuh
   become: false
   vars:
     indexer_node_master: true
-    indexer_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
+    indexer_node_name: "{{ wazuh_node_name }}"
     instances:
       node1:
-        name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
+        name: "{{ wazuh_node_name }}"
         ip: "127.0.0.1"
         role: indexer
     perform_installation: false
@@ -72,45 +58,24 @@
       tags: [generate-certs]
 
 - name: Install Wazuh single node
-  hosts: aio
+  hosts: wazuh
   become: true
   vars:
     single_node: true
     minimum_master_nodes: 1
     indexer_node_master: true
     indexer_network_host: "127.0.0.1"
-    wazuh_indexer_cluster_name: "{{ lookup('env','TF_VAR_name_prefix') }}"
-    filebeat_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
-    indexer_node_name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
+    wazuh_indexer_cluster_name: "{{ wazuh_cluster_name }}"
+    filebeat_node_name: "{{ wazuh_node_name }}"
+    indexer_node_name: "{{ wazuh_node_name }}"
     filebeat_output_indexer_hosts: ["127.0.0.1"]
     ansible_shell_allow_world_readable_temp: true
     instances:
       node1:
-        name: "{{ lookup('env','WAZUH_NODE_NAME') | default('node-1') }}"
+        name: "{{ wazuh_node_name }}"
         ip: "127.0.0.1"
         role: indexer
 
-  pre_tasks:
-    - name: Set Wazuh manager API user from environment
-      ansible.builtin.set_fact:
-        wazuh_manager_api_user: "{{ lookup('env', 'WAZUH_API_USER') }}"
-      when: (lookup('env', 'WAZUH_API_USER') | default('')) | length > 0
-      no_log: true
-    - name: Set Wazuh manager API password from environment
-      ansible.builtin.set_fact:
-        wazuh_manager_api_password: "{{ lookup('env', 'WAZUH_API_PASS') }}"
-      when: (lookup('env', 'WAZUH_API_PASS') | default('')) | length > 0
-      no_log: true
-    - name: Set Wazuh dashboard username from environment
-      ansible.builtin.set_fact:
-        wazuh_dashboard_username: "{{ lookup('env', 'WAZUH_DASH_USER') }}"
-      when: (lookup('env', 'WAZUH_DASH_USER') | default('')) | length > 0
-      no_log: true
-    - name: Set Wazuh dashboard password from environment
-      ansible.builtin.set_fact:
-        wazuh_dashboard_password: "{{ lookup('env', 'WAZUH_DASH_PASS') }}"
-      when: (lookup('env', 'WAZUH_DASH_PASS') | default('')) | length > 0
-      no_log: true
   tasks:
     - name: Install indexer
       ansible.builtin.include_role:
@@ -129,7 +94,7 @@
         name: wazuh-dashboard
 
 - name: Finalize Wazuh credentials using wazuh-passwords-tool
-  hosts: aio
+  hosts: wazuh
   become: true
   vars:
     pwtool_dir: "/usr/share/wazuh-indexer/plugins/opensearch-security/tools"

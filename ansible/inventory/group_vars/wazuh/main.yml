@@ -1,0 +1,3 @@
+---
+wazuh_node_name: "node-1"
+wazuh_cluster_name: "wazuh"

@@ -21,35 +21,59 @@
           - ansible_facts['os_family'] == "RedHat"
         fail_msg: "This playbook currently supports Fedora/CentOS/RHEL-family hosts only."
 
-    - name: Assert required Polaris variables are set
+    - name: Validate Polaris routes
+      vars:
+        polaris_hostnames:
+          - "{{ polaris_adguard_hostname }}"
+          - "{{ polaris_authentik_hostname }}"
+          - "{{ polaris_vaultwarden_hostname }}"
       ansible.builtin.assert:
         that:
-          - polaris_traefik_tls_mode in ['selfsigned', 'cloudflare']
-          - polaris_traefik_tls_mode != 'cloudflare' or polaris_traefik_acme_email | length > 0
-          - polaris_adguard_hostname | length > 0
-          - polaris_gitlab_hostname | length > 0
-          - polaris_keycloak_hostname | length > 0
-          - polaris_openbao_hostname | length > 0
-          - not (polaris_adguard_hostname is regex('^https?://'))
-          - not (polaris_gitlab_hostname is regex('^https?://'))
-          - not (polaris_keycloak_hostname is regex('^https?://'))
-          - not (polaris_openbao_hostname is regex('^https?://'))
-          - polaris_gitlab_root_password is defined
-          - polaris_gitlab_root_password | length > 0
-          - polaris_gitlab_root_email is defined
-          - polaris_gitlab_root_email | length > 0
-          - polaris_keycloak_admin_user is defined
-          - polaris_keycloak_admin_user | length > 0
-          - polaris_keycloak_admin_password is defined
-          - polaris_keycloak_admin_password | length > 0
-          - polaris_keycloak_db_password is defined
-          - polaris_keycloak_db_password | length > 0
-          - not (polaris_gitlab_worker_enabled | default(false)) or (
-              polaris_gitlab_worker_token is defined and
-              polaris_gitlab_worker_token | length > 0
-            )
-        fail_msg: "Missing one or more required Polaris vars."
+          - ansible_host in ansible_facts['all_ipv4_addresses']
+          - polaris_hostnames | unique | length == 3
+          - polaris_hostnames | reject('match', '^[A-Za-z0-9.-]+$') | list | length == 0
+          - polaris_hostnames | select('search', '[.]example[.]com$') | list | length == 0
+          - polaris_vaultwarden_backup_remote_name | length > 0
+          - polaris_vaultwarden_backup_remote_dir | length > 0
+        fail_msg: "Check the Polaris LAN IPv4 address, distinct hostnames without schemes and rclone destination."
+
+    - name: Validate Polaris secrets and bootstrap hashes
+      ansible.builtin.assert:
+        that:
+          - polaris_adguard_config.stat.exists or polaris_adguard_password_hash is match('^[$]2[aby][$][0-9]{2}[$][./A-Za-z0-9]{53}$')
+          - polaris_traefik_acme_email not in ['', 'infra@example.com']
+          - polaris_cloudflare_dns_api_token not in ['', 'replace-me']
+          - polaris_authentik_db_password | length >= 32
+          - polaris_authentik_db_password | length <= 99
+          - polaris_authentik_secret_key | length >= 50
+          - polaris_authentik_bootstrap_password_hash is match('^[a-z0-9_]+[$][^$]+[$][^$]+[$].+$')
+          - polaris_vaultwarden_admin_token is match('^[$]argon2id[$]v=19[$]m=[0-9]+,t=[0-9]+,p=[0-9]+[$][A-Za-z0-9+/]+[$][A-Za-z0-9+/]+$')
+          - polaris_vaultwarden_backup_password | length >= 20
       no_log: true
+
+    - name: Validate Vaultwarden SMTP settings
+      ansible.builtin.assert:
+        that:
+          - polaris_vaultwarden_smtp_from is match('^[^@\s]+@[^@\s]+$')
+          - polaris_vaultwarden_smtp_security in ['starttls', 'force_tls']
+          - 1 <= polaris_vaultwarden_smtp_port | int <= 65535
+          - (polaris_vaultwarden_smtp_username | default('') | length > 0) == (polaris_vaultwarden_smtp_password | default('') | length > 0)
+      when: polaris_vaultwarden_smtp_host | default('') | length > 0
+      no_log: true
+
+    - name: Check for the migrated rclone configuration before changing the stack
+      ansible.builtin.stat:
+        path: "{{ polaris_base_dir }}/config/vaultwarden-backup/rclone/rclone.conf"
+        get_checksum: false
+        get_mime: false
+      register: polaris_rclone_config
+
+    - name: Require the existing Vaultwarden backup destination
+      ansible.builtin.assert:
+        that:
+          - polaris_rclone_config.stat.isreg | default(false)
+          - polaris_rclone_config.stat.size | default(0) > 0
+        fail_msg: "Stage the vaultwarden-rclone-data volume as described in docs/polaris.md before cutover."
 
   tasks:
     - name: Install Podman packages
@@ -76,39 +100,38 @@
         - "{{ polaris_base_dir }}"
         - "{{ polaris_base_dir }}/config"
         - "{{ polaris_base_dir }}/config/adguardhome"
-        - "{{ polaris_base_dir }}/config/gitlab-runner"
-        - "{{ polaris_base_dir }}/config/openbao"
-        - "{{ polaris_base_dir }}/config/traefik"
         - "{{ polaris_base_dir }}/data"
         - "{{ polaris_base_dir }}/data/adguardhome"
         - "{{ polaris_base_dir }}/data/traefik"
-        - "{{ polaris_base_dir }}/data/gitlab"
-        - "{{ polaris_base_dir }}/data/gitlab/config"
-        - "{{ polaris_base_dir }}/data/gitlab/logs"
-        - "{{ polaris_base_dir }}/data/gitlab/data"
-        - "{{ polaris_base_dir }}/data/gitlab-runner"
-        - "{{ polaris_base_dir }}/data/gitlab-runner/cache"
-        - "{{ polaris_base_dir }}/data/keycloak-db"
-        - "{{ polaris_base_dir }}/data/openbao"
 
-    - name: Ensure Podman API socket is enabled
+    - name: Restrict persistent service directories
+      ansible.builtin.file:
+        path: "{{ polaris_base_dir }}/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - data/authentik-db
+        - data/vaultwarden
+        - config/vaultwarden-backup
+
+    - name: Allow the Authentik server and worker to share their data
+      ansible.builtin.file:
+        path: "{{ polaris_base_dir }}/data/authentik"
+        state: directory
+        owner: "1000"
+        group: "1000"
+        mode: "0700"
+
+    - name: Enable the local Podman socket for Traefik discovery
       ansible.builtin.systemd:
         name: podman.socket
         enabled: true
         state: started
 
-    - name: Render Polaris compose file
-      ansible.builtin.template:
-        src: templates/polaris/compose.yml.j2
+    - name: Copy Polaris Compose file
+      ansible.builtin.copy:
+        src: templates/polaris/compose.yml
         dest: "{{ polaris_base_dir }}/compose.yml"
-        mode: "0644"
-      notify: Restart polaris
-      when: true
-
-    - name: Render Traefik static config
-      ansible.builtin.template:
-        src: templates/polaris/traefik.yml.j2
-        dest: "{{ polaris_base_dir }}/config/traefik/traefik.yml"
         mode: "0644"
       notify: Restart polaris
 
@@ -116,7 +139,8 @@
       ansible.builtin.template:
         src: templates/polaris/adguardhome.yml.j2
         dest: "{{ polaris_base_dir }}/config/adguardhome/AdGuardHome.yaml"
-        mode: "0644"
+        mode: "0600"
+      no_log: true
       notify: Restart polaris
       when: not polaris_adguard_config.stat.exists
 
@@ -125,7 +149,8 @@
         path: "{{ polaris_base_dir }}/data/traefik/acme.json"
         state: touch
         mode: "0600"
-      when: polaris_traefik_tls_mode == 'cloudflare'
+        access_time: preserve
+        modification_time: preserve
 
     - name: Render Polaris env file
       ansible.builtin.template:
@@ -134,22 +159,6 @@
         mode: "0600"
       no_log: true
       notify: Restart polaris
-
-    - name: Render OpenBao server config
-      ansible.builtin.template:
-        src: templates/polaris/openbao.hcl.j2
-        dest: "{{ polaris_base_dir }}/config/openbao/openbao.hcl"
-        mode: "0644"
-      notify: Restart polaris
-
-    - name: Render GitLab worker config
-      ansible.builtin.template:
-        src: templates/polaris/gitlab-runner-config.toml.j2
-        dest: "{{ polaris_base_dir }}/config/gitlab-runner/config.toml"
-        mode: "0600"
-      no_log: true
-      notify: Restart polaris
-      when: polaris_gitlab_worker_enabled | default(false)
 
     - name: Install systemd unit for Polaris
       ansible.builtin.template:
