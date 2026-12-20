@@ -1,0 +1,354 @@
+---
+- name: Deploy Hadar with Podman Compose
+  hosts: hadar
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Check whether the stack is already installed
+      ansible.builtin.stat:
+        path: /etc/systemd/system/hadar.service
+      register: hadar_service_unit
+      tags: always
+
+    - name: Require permitted Portainer Server addresses
+      ansible.builtin.assert:
+        that:
+          - hadar_portainer_server_cidrs | length > 0
+          - "'0.0.0.0/0' not in hadar_portainer_server_cidrs"
+          - "'::/0' not in hadar_portainer_server_cidrs"
+        fail_msg: Fill the Portainer Server source CIDRs, or disable the agent.
+      when: hadar_portainer_enabled | bool
+
+    - name: Require a Matter Hub access token after HA onboarding
+      ansible.builtin.assert:
+        that:
+          - hadar_matter_token | default('') | length > 20
+          - "'REPLACE' not in (hadar_matter_token | default('REPLACE'))"
+          - hadar_matter_admin_password | length >= 16
+          - "'REPLACE' not in hadar_matter_admin_password"
+      when: hadar_matter_enabled | bool
+      no_log: true
+
+    - name: Validate unattended VPN inputs without exposing them
+      ansible.builtin.assert:
+        that:
+          - hadar_vpn_profile_file is match('^/')
+          - hadar_vpn_username | length > 0
+          - hadar_vpn_password | length > 0
+          - "'REPLACE' not in hadar_vpn_username"
+          - "'REPLACE' not in hadar_vpn_password"
+          - "'\n' not in hadar_vpn_username"
+          - "'\n' not in hadar_vpn_password"
+          - "'\r' not in hadar_vpn_username"
+          - "'\r' not in hadar_vpn_password"
+          - hadar_vpn_route is match('^[0-9.]+/[0-9]{1,2}$')
+          - hadar_vpn_gateway is match('^[0-9.]+$')
+          # Only a self-contained client export: no executable hooks or includes.
+          - lookup('ansible.builtin.file', hadar_vpn_profile_file) is not regex('(?m)^\s*(?:--)?(?:config|cd|chroot|up|down|route-up|route-pre-down|ipchange|iproute|tls-verify|tls-crypt-v2-verify|plugin|management|script-security|askpass)\b')
+        fail_msg: Supply a trusted, self-contained unattended client .ovpn and single-line credentials. See docs/hadar.md.
+      when: hadar_vpn_enabled | bool
+      no_log: true
+
+
+  tasks:
+    - name: Install application dependencies
+      ansible.builtin.dnf:
+        name: [podman, python3-pip, firewalld, python3-firewall]
+        state: present
+
+    - name: Install the existing Compose provider
+      ansible.builtin.pip:
+        name: podman-compose
+        state: present
+        executable: pip3
+
+    - name: Check Podman version for Portainer compatibility
+      ansible.builtin.command:
+        argv: [podman, --version]
+      register: hadar_podman_version
+      changed_when: false
+      when: hadar_portainer_enabled | bool
+
+    - name: Require the supported Portainer platform
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'CentOS'
+          - ansible_facts['distribution_major_version'] == '9'
+          - "hadar_podman_version.stdout is regex('podman version 5\\.')"
+      when: hadar_portainer_enabled | bool
+
+    - name: Create stack and backup directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+      loop:
+        - "/srv/hadar"
+        - "/srv/hadar/config"
+        - "/srv/hadar/config/home-assistant"
+        - "/srv/hadar/config/matter-hub"
+        - "/srv/backups/hadar"
+
+    - name: Configure Home Assistant's SSH identity
+      tags: hadar_ssh
+      when: hadar_ssh_private_key | default('') | length > 0
+      vars:
+        # Preserve the complete :Z mount context, including Podman's MCS range.
+        hadar_ssh_selinux_parts: "{{ hadar_ssh_config_label.stdout.split(':', 3) if hadar_ssh_config_label.stdout is defined else [] }}"
+      block:
+        - name: Read the Home Assistant configuration directory's SELinux label
+          ansible.builtin.command:
+            argv: [stat, '--format=%C', /srv/hadar/config/home-assistant]
+          register: hadar_ssh_config_label
+          changed_when: false
+          check_mode: false
+          when: ansible_facts.get('selinux', {}).get('status', 'disabled') == 'enabled'
+
+        - name: Create persistent SSH directory
+          ansible.builtin.file:
+            path: /srv/hadar/config/home-assistant/.ssh
+            state: directory
+            owner: root
+            group: root
+            mode: '0700'
+            seuser: "{{ hadar_ssh_selinux_parts[0] | default(omit) }}"
+            serole: "{{ hadar_ssh_selinux_parts[1] | default(omit) }}"
+            setype: "{{ hadar_ssh_selinux_parts[2] | default(omit) }}"
+            selevel: "{{ hadar_ssh_selinux_parts[3] | default(omit) }}"
+
+        - name: Install Home Assistant's private SSH key
+          ansible.builtin.copy:
+            content: "{{ hadar_ssh_private_key | trim }}\n"
+            dest: /srv/hadar/config/home-assistant/.ssh/id_ed25519
+            owner: root
+            group: root
+            mode: '0600'
+            seuser: "{{ hadar_ssh_selinux_parts[0] | default(omit) }}"
+            serole: "{{ hadar_ssh_selinux_parts[1] | default(omit) }}"
+            setype: "{{ hadar_ssh_selinux_parts[2] | default(omit) }}"
+            selevel: "{{ hadar_ssh_selinux_parts[3] | default(omit) }}"
+          no_log: true
+          diff: false
+
+        - name: Install verified SSH host keys
+          ansible.builtin.copy:
+            content: "{{ hadar_ssh_known_hosts | join('\n') }}\n"
+            dest: /srv/hadar/config/home-assistant/.ssh/known_hosts
+            owner: root
+            group: root
+            mode: '0600'
+            seuser: "{{ hadar_ssh_selinux_parts[0] | default(omit) }}"
+            serole: "{{ hadar_ssh_selinux_parts[1] | default(omit) }}"
+            setype: "{{ hadar_ssh_selinux_parts[2] | default(omit) }}"
+            selevel: "{{ hadar_ssh_selinux_parts[3] | default(omit) }}"
+          when: hadar_ssh_known_hosts | default([]) | length > 0
+
+    - name: Enable firewall
+      ansible.builtin.systemd_service:
+        name: firewalld
+        enabled: true
+        state: started
+
+    - name: Read the LAN interface's firewall zone
+      ansible.builtin.command:
+        argv: [firewall-cmd, --get-zone-of-interface, "{{ hadar_lan_interface }}"]
+      register: hadar_lan_zone
+      changed_when: false
+
+    - name: Create firewall policy directory
+      ansible.builtin.file:
+        path: /etc/firewalld/policies
+        state: directory
+        mode: '0755'
+
+    - name: Render LAN access policy
+      ansible.builtin.template:
+        src: templates/hadar/firewall-policy.xml.j2
+        dest: /etc/firewalld/policies/hadar.xml
+        mode: '0644'
+      register: hadar_firewall
+
+    - name: Validate changed firewall configuration
+      ansible.builtin.command:
+        argv: [firewall-cmd, --check-config]
+      changed_when: false
+      when: hadar_firewall.changed
+
+    - name: Apply changed firewall policy
+      ansible.builtin.command:
+        argv: [firewall-cmd, --reload]
+      changed_when: true
+      when: hadar_firewall.changed
+
+    - name: Block unsolicited inbound VPN traffic
+      ansible.posix.firewalld:
+        interface: tun-hadar
+        zone: block
+        permanent: true
+        immediate: true
+        state: enabled
+      when: hadar_vpn_enabled | bool
+
+    - name: Configure the host VPN independently of containers
+      when: hadar_vpn_enabled | bool
+      block:
+        - name: Install the EPEL repository required for OpenVPN
+          ansible.builtin.dnf:
+            name: epel-release
+            state: present
+
+        - name: Install distribution OpenVPN package
+          ansible.builtin.dnf:
+            name: openvpn
+            state: present
+
+        - name: Create private OpenVPN configuration directory
+          ansible.builtin.file:
+            path: /etc/openvpn/client
+            state: directory
+            owner: root
+            group: root
+            mode: '0700'
+
+        - name: Configure split-tunnel client outside application containers
+          ansible.builtin.template:
+            src: "templates/hadar/{{ item.src }}"
+            dest: "/etc/openvpn/client/{{ item.dest }}"
+            owner: root
+            group: root
+            mode: '0600'
+          loop:
+            - {src: client.conf.j2, dest: hadar.conf}
+            - {src: vpn-routes.j2, dest: hadar.routes}
+          register: ha_vpn_config
+          no_log: true
+
+        - name: Store unattended VPN credentials
+          ansible.builtin.copy:
+            content: "{{ hadar_vpn_username }}\n{{ hadar_vpn_password }}\n"
+            dest: /etc/openvpn/client/hadar.auth
+            owner: root
+            group: root
+            mode: '0600'
+          register: ha_vpn_auth
+          no_log: true
+
+        - name: Create OpenVPN systemd override directory
+          ansible.builtin.file:
+            path: /etc/systemd/system/openvpn-client@hadar.service.d
+            state: directory
+            mode: '0755'
+
+        - name: Retry failed VPN connections without a systemd start limit
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/openvpn-client@hadar.service.d/restart.conf
+            mode: '0644'
+            content: |
+              [Unit]
+              Wants=network-online.target
+              After=network-online.target
+              StartLimitIntervalSec=0
+              [Service]
+              Restart=on-failure
+              RestartSec=10
+          register: ha_vpn_unit
+
+        - name: Enable VPN client and apply configuration changes
+          ansible.builtin.systemd_service:
+            name: openvpn-client@hadar.service
+            daemon_reload: true
+            enabled: true
+            state: "{{ 'restarted' if (ha_vpn_config.changed or ha_vpn_auth.changed or ha_vpn_unit.changed) else 'started' }}"
+
+    - name: Check for a previously configured VPN
+      ansible.builtin.stat:
+        path: /etc/openvpn/client/hadar.conf
+      register: hadar_previous_vpn
+      when: not (hadar_vpn_enabled | bool)
+
+    - name: Stop VPN when disabled
+      ansible.builtin.systemd_service:
+        name: openvpn-client@hadar.service
+        enabled: false
+        state: stopped
+      when:
+        - not (hadar_vpn_enabled | bool)
+        - hadar_previous_vpn.stat.exists
+
+    - name: Enable Podman socket for the agent
+      ansible.builtin.systemd_service:
+        name: podman.socket
+        enabled: true
+        state: started
+      when: hadar_portainer_enabled | bool
+
+    # Explicit maintenance action; normal deployment does not stop the stack.
+    - name: Back up the current stack before an upgrade
+      tags: [never, hadar_backup]
+      when: hadar_service_unit.stat.exists
+      block:
+        - name: Stop the stack for a consistent backup
+          ansible.builtin.systemd_service:
+            name: hadar.service
+            state: stopped
+        - name: Save deployed configuration and data
+          community.general.archive:
+            path:
+              - "/srv/hadar"
+              - /etc/systemd/system/hadar.service
+            dest: "/srv/backups/hadar/{{ ansible_facts['date_time']['iso8601_basic_short'] }}.tar.gz"
+            format: gz
+            mode: '0600'
+      always:
+        - name: Bring the current stack back after the backup attempt
+          ansible.builtin.systemd_service:
+            name: hadar.service
+            state: started
+
+    - name: Render Compose configuration
+      ansible.builtin.template:
+        src: templates/hadar/compose.yml.j2
+        dest: "/srv/hadar/compose.yml"
+        mode: '0600'
+      register: hadar_compose
+      changed_when: hadar_compose.changed or (hadar_force_deploy | default(false) | bool)
+      no_log: true
+      notify: Apply home assistant
+
+    - name: Install stack systemd unit
+      ansible.builtin.template:
+        src: templates/hadar/hadar.service.j2
+        dest: /etc/systemd/system/hadar.service
+        mode: '0644'
+      notify: Apply home assistant
+
+    - name: Apply changes to an existing installation
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start the stack
+      ansible.builtin.systemd_service:
+        name: hadar.service
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Wait for Home Assistant
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8123/
+        status_code: [200, 302]
+      register: hadar_ready
+      until: hadar_ready is succeeded
+      retries: 60
+      delay: 5
+
+  handlers:
+    - name: Apply home assistant
+      ansible.builtin.systemd_service:
+        name: hadar.service
+        daemon_reload: true
+        state: reloaded
+      when: hadar_service_unit.stat.exists
+      no_log: true

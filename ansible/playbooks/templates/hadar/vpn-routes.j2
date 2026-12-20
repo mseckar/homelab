@@ -1,0 +1,3 @@
+# Keep the requested destination reachable without a broad tunnel-pool route.
+route replace {{ hadar_vpn_route }} via {{ hadar_vpn_gateway }} dev tun-hadar onlink proto static
+route flush table main dev tun-hadar proto kernel

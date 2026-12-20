@@ -1,0 +1,20 @@
+# Ansible managed. Provider TLS/certificate settings are preserved below.
+{{ lookup('ansible.builtin.file', hadar_vpn_profile_file) | regex_replace('(?m)^\\s*(?:--)?(?:dev|auth-user-pass|route|route-gateway|redirect-gateway|redirect-private|dhcp-option|user|group|daemon|log|log-append|status|writepid)\\b[^\\n]*', '') }}
+
+# Keep local default routing and DNS. The explicit device is essential because
+# the VPN next hop also belongs to the more specific local LAN prefix.
+dev tun-hadar
+route-nopull
+route-noexec
+script-security 2
+route-up "/usr/sbin/ip -4 -batch /etc/openvpn/client/hadar.routes"
+route-pre-down "/usr/sbin/ip -4 route del {{ hadar_vpn_route }} via {{ hadar_vpn_gateway }} dev tun-hadar"
+auth-user-pass /etc/openvpn/client/hadar.auth
+auth-nocache
+resolv-retry infinite
+persist-key
+persist-tun
+ping 10
+ping-restart 60
+remote-cert-tls server
+verb 3
