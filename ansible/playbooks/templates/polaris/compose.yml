@@ -1,0 +1,179 @@
+# Keep each container in its own network namespace.
+x-podman:
+  in_pod: false
+
+services:
+  traefik:
+    image: docker.io/library/traefik:v3.4
+    container_name: traefik
+    restart: unless-stopped
+    security_opt:
+      - label=disable
+    environment:
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?Cloudflare token required}
+    command:
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.web.http.redirections.entrypoint.permanent=true
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls.certresolver=cloudflare
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=proxy
+      - --certificatesresolvers.cloudflare.acme.email=${ACME_EMAIL:?ACME email required}
+      - --certificatesresolvers.cloudflare.acme.storage=/data/acme.json
+      - --certificatesresolvers.cloudflare.acme.keytype=EC256
+      - --certificatesresolvers.cloudflare.acme.dnschallenge.provider=cloudflare
+      - --certificatesresolvers.cloudflare.acme.dnschallenge.resolvers=1.1.1.1:53,1.0.0.1:53
+    ports:
+      - "${POLARIS_IP:?Polaris LAN IP required}:80:80/tcp"
+      - "${POLARIS_IP:?Polaris LAN IP required}:443:443/tcp"
+    volumes:
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
+      - ./data/traefik:/data:Z
+    networks:
+      - proxy
+
+  adguardhome:
+    image: docker.io/adguard/adguardhome:v0.107.74
+    container_name: adguardhome
+    restart: unless-stopped
+    ports:
+      - "${POLARIS_IP:?Polaris LAN IP required}:53:53/tcp"
+      - "${POLARIS_IP:?Polaris LAN IP required}:53:53/udp"
+    volumes:
+      - ./config/adguardhome:/opt/adguardhome/conf:Z
+      - ./data/adguardhome:/opt/adguardhome/work:Z
+    networks:
+      - proxy
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.adguard.rule: "Host(`${ADGUARD_HOSTNAME:?AdGuard hostname required}`)"
+      traefik.http.routers.adguard.entrypoints: websecure
+      traefik.http.services.adguard.loadbalancer.server.port: "80"
+
+  authentik-db:
+    image: docker.io/library/postgres:16-alpine
+    container_name: authentik-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${AUTHENTIK_DB_PASSWORD:?Database password required}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "authentik", "-d", "authentik"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    volumes:
+      - ./data/authentik-db:/var/lib/postgresql/data:Z
+    networks:
+      - authentik
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:2026.11.1
+    container_name: authentik-server
+    restart: unless-stopped
+    command: server
+    shm_size: 512m
+    depends_on:
+      authentik-db:
+        condition: service_healthy
+    environment: &authentik_environment
+      AUTHENTIK_WEB__BASE_URL: "https://${AUTHENTIK_HOSTNAME:?Authentik hostname required}"
+      AUTHENTIK_POSTGRESQL__HOST: authentik-db
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASSWORD:?Database password required}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?Authentik secret key required}
+    volumes:
+      - ./data/authentik:/data:z
+    networks:
+      - proxy
+      - authentik
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.authentik.rule: "Host(`${AUTHENTIK_HOSTNAME:?Authentik hostname required}`)"
+      traefik.http.routers.authentik.entrypoints: websecure
+      traefik.http.services.authentik.loadbalancer.server.port: "9000"
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2026.11.1
+    container_name: authentik-worker
+    restart: unless-stopped
+    command: worker
+    shm_size: 512m
+    depends_on:
+      authentik-db:
+        condition: service_healthy
+    environment:
+      <<: *authentik_environment
+      AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?Bootstrap hash required}
+    volumes:
+      - ./data/authentik:/data:z
+    networks:
+      - authentik
+
+  vaultwarden:
+    image: docker.io/vaultwarden/server:1.37.5
+    container_name: vaultwarden
+    restart: unless-stopped
+    environment:
+      DOMAIN: "https://${VAULTWARDEN_HOSTNAME:?Vaultwarden hostname required}"
+      SIGNUPS_ALLOWED: "false"
+      ADMIN_TOKEN: ${VAULTWARDEN_ADMIN_TOKEN:?Vaultwarden admin token hash required}
+      # Pass through only the SMTP settings defined in .env.
+      SMTP_HOST:
+      SMTP_PORT:
+      SMTP_SECURITY:
+      SMTP_FROM:
+      SMTP_FROM_NAME:
+      SMTP_USERNAME:
+      SMTP_PASSWORD:
+    volumes:
+      - ./data/vaultwarden:/data:z
+    networks:
+      - proxy
+      - vaultwarden
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.vaultwarden.rule: "Host(`${VAULTWARDEN_HOSTNAME:?Vaultwarden hostname required}`)"
+      traefik.http.routers.vaultwarden.entrypoints: websecure
+      traefik.http.services.vaultwarden.loadbalancer.server.port: "80"
+
+  vaultwarden-backup:
+    image: docker.io/ttionya/vaultwarden-backup:1.27.4
+    container_name: vaultwarden-backup
+    restart: unless-stopped
+    depends_on:
+      - vaultwarden
+    environment:
+      DATA_DIR: /bitwarden/data
+      RCLONE_REMOTE_NAME: ${BACKUP_REMOTE_NAME:?Backup remote required}
+      RCLONE_REMOTE_DIR: ${BACKUP_REMOTE_DIR:?Backup directory required}
+      CRON: ${BACKUP_CRON:?Backup schedule required}
+      TIMEZONE: "${BACKUP_TIMEZONE:?Backup timezone required}"
+      ZIP_ENABLE: "TRUE"
+      ZIP_TYPE: "7z"
+      ZIP_PASSWORD: ${VAULTWARDEN_BACKUP_PASSWORD:?Backup password required}
+      BACKUP_FILE_SUFFIX: "%Y%m%d-%H%M%S"
+      BACKUP_KEEP_DAYS: "0"
+    volumes:
+      - ./data/vaultwarden:/bitwarden/data:ro,z
+      - ./config/vaultwarden-backup:/config:Z
+    networks:
+      - vaultwarden
+
+# Isolate the application bridges from each other while allowing outbound
+# connections for DNS, ACME, identity providers, mail and remote backups.
+networks:
+  proxy:
+    name: proxy
+    driver_opts: &isolated
+      isolate: "true"
+  vaultwarden:
+    driver_opts: *isolated
+  authentik:
+    driver_opts: *isolated

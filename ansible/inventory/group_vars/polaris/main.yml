@@ -1,7 +1,9 @@
 ---
 polaris_base_dir: /opt/polaris
 
-# Use "selfsigned" for internal testing or "cloudflare" for Cloudflare DNS-01 ACME certs.
-polaris_traefik_tls_mode: "cloudflare"
+polaris_vaultwarden_smtp_port: 587
+polaris_vaultwarden_smtp_security: starttls
 
-polaris_gitlab_worker_enabled: true
+polaris_vaultwarden_backup_remote_name: BitwardenBackup
+polaris_vaultwarden_backup_remote_dir: /BitwardenBackup/
+polaris_vaultwarden_backup_cron: "0 5 * * *"

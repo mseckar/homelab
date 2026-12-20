@@ -1,7 +1,7 @@
 [Unit]
 Description=Polaris container stack
-Wants=network-online.target
-After=network-online.target
+Wants=network-online.target podman.socket
+After=network-online.target podman.socket
 
 [Service]
 Type=oneshot
