@@ -12,6 +12,9 @@ services:
     environment:
       CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?Cloudflare token required}
     command:
+      - --global.sendAnonymousUsage=false
+      - --api.dashboard=true
+      - --api.insecure=false
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
@@ -21,6 +24,8 @@ services:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --providers.docker.network=proxy
+      - --providers.file.directory=/dynamic
+      - --providers.file.watch=true
       - --certificatesresolvers.cloudflare.acme.email=${ACME_EMAIL:?ACME email required}
       - --certificatesresolvers.cloudflare.acme.storage=/data/acme.json
       - --certificatesresolvers.cloudflare.acme.keytype=EC256
@@ -31,27 +36,55 @@ services:
       - "${POLARIS_IP:?Polaris LAN IP required}:443:443/tcp"
     volumes:
       - /run/podman/podman.sock:/var/run/docker.sock:ro
+      - ./config/traefik/dynamic:/dynamic:ro,Z
       - ./data/traefik:/data:Z
     networks:
       - proxy
 
-  adguardhome:
-    image: docker.io/adguard/adguardhome:v0.107.74
-    container_name: adguardhome
+  technitium:
+    image: docker.io/technitium/dns-server:15.6.2
+    container_name: technitium
     restart: unless-stopped
+    # Technitium imports these defaults when it initializes /etc/dns.
+    environment:
+      DNS_SERVER_DOMAIN: ${TECHNITIUM_HOSTNAME:?Technitium hostname required}
+      DNS_SERVER_ADMIN_PASSWORD_FILE: /run/secrets/technitium-admin-password
+      DNS_SERVER_WEB_SERVICE_HTTP_PORT: "5380"
+      DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS: "false"
+      DNS_SERVER_RECURSION: AllowOnlyForPrivateNetworks
+      DNS_SERVER_FORWARDER_PROTOCOL: Https
+      DNS_SERVER_FORWARDERS: "https://cloudflare-dns.com/dns-query (1.1.1.1),https://dns.quad9.net/dns-query (9.9.9.9)"
+      DNS_SERVER_ENABLE_BLOCKING: "false"
+      DNS_SERVER_LOG_FOLDER_PATH: /var/log/technitium/dns
+      DNS_SERVER_LOG_MAX_LOG_FILE_DAYS: "30"
+      DNS_SERVER_STATS_MAX_STAT_FILE_DAYS: "30"
     ports:
       - "${POLARIS_IP:?Polaris LAN IP required}:53:53/tcp"
       - "${POLARIS_IP:?Polaris LAN IP required}:53:53/udp"
     volumes:
-      - ./config/adguardhome:/opt/adguardhome/conf:Z
-      - ./data/adguardhome:/opt/adguardhome/work:Z
+      - ./config/technitium:/etc/dns:Z
+      - ./config/technitium-admin-password:/run/secrets/technitium-admin-password:ro,Z
+      - ./data/technitium:/var/log/technitium/dns:Z
+    sysctls:
+      net.ipv4.ip_local_port_range: "1024 65535"
+    healthcheck:
+      test:
+        - CMD
+        - /bin/sh
+        - -c
+        - >-
+          curl -fsS http://127.0.0.1:5380/api/dnsClient/healthCheck | grep -q '"status":"ok"'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
     networks:
       - proxy
     labels:
       traefik.enable: "true"
-      traefik.http.routers.adguard.rule: "Host(`${ADGUARD_HOSTNAME:?AdGuard hostname required}`)"
-      traefik.http.routers.adguard.entrypoints: websecure
-      traefik.http.services.adguard.loadbalancer.server.port: "80"
+      traefik.http.routers.technitium.rule: "Host(`${TECHNITIUM_HOSTNAME:?Technitium hostname required}`)"
+      traefik.http.routers.technitium.entrypoints: websecure
+      traefik.http.services.technitium.loadbalancer.server.port: "5380"
 
   authentik-db:
     image: docker.io/library/postgres:16-alpine
@@ -73,7 +106,7 @@ services:
       - authentik
 
   authentik-server:
-    image: ghcr.io/goauthentik/server:2026.11.1
+    image: ghcr.io/goauthentik/server:2026.8
     container_name: authentik-server
     restart: unless-stopped
     command: server
@@ -100,7 +133,7 @@ services:
       traefik.http.services.authentik.loadbalancer.server.port: "9000"
 
   authentik-worker:
-    image: ghcr.io/goauthentik/server:2026.11.1
+    image: ghcr.io/goauthentik/server:2026.8
     container_name: authentik-worker
     restart: unless-stopped
     command: worker
@@ -110,7 +143,7 @@ services:
         condition: service_healthy
     environment:
       <<: *authentik_environment
-      AUTHENTIK_BOOTSTRAP_PASSWORD_HASH: ${AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:?Bootstrap hash required}
+      AUTHENTIK_BOOTSTRAP_PASSWORD_HASH:
     volumes:
       - ./data/authentik:/data:z
     networks:
