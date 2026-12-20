@@ -5,7 +5,7 @@ output "ansible_vms" {
       ansible_host = config.ip
       ansible_user = coalesce(config.ssh_user, var.ssh_user)
       name         = module.vms[key].name
-      tags         = concat(["terraform", key], config.tags)
+      tags         = concat(["terraform"], config.tags)
       vm_key       = key
     } if config.enabled
   }

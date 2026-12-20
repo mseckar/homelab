@@ -15,7 +15,7 @@ module "vms" {
   ssh_public_keys = coalesce(each.value.ssh_public_keys, var.ssh_public_keys)
   ipconfig0       = "ip=${each.value.ip}/${var.vm_prefix},gw=${each.value.gateway}"
   dns_servers     = each.value.dns_servers
-  tags            = concat(["terraform"], [each.key], each.value.tags)
+  tags            = concat(["terraform"], each.value.tags)
 }
 
 module "lxcs" {
@@ -40,5 +40,5 @@ module "lxcs" {
   features_nesting = each.value.features_nesting
   features_keyctl  = each.value.features_keyctl
   features_fuse    = each.value.features_fuse
-  tags             = concat(["terraform"], [each.key], each.value.tags)
+  tags             = concat(["terraform"], each.value.tags)
 }
