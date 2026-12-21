@@ -1,0 +1,21 @@
+---
+# Copy to dynamic.yml on the controller. Replace the example hostname and
+# backend URL, or use "http: {}" if there are no external routes.
+http:
+  routers:
+    example:
+      rule: "Host(`app.example.com`)"
+      entryPoints: [websecure]
+      middlewares: [app-headers]
+      service: example
+
+  middlewares:
+    app-headers:
+      headers:
+        contentTypeNosniff: true
+
+  services:
+    example:
+      loadBalancer:
+        servers:
+          - url: "http://192.0.2.10:8080"
