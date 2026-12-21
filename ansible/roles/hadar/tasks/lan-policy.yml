@@ -1,0 +1,25 @@
+---
+- name: Create firewall policy directory
+  ansible.builtin.file:
+    path: /etc/firewalld/policies
+    state: directory
+    mode: '0755'
+
+- name: Render LAN access policy
+  ansible.builtin.template:
+    src: firewall-policy.xml.j2
+    dest: /etc/firewalld/policies/hadar.xml
+    mode: '0644'
+  register: hadar_firewall
+
+- name: Validate changed firewall configuration
+  ansible.builtin.command:
+    argv: [firewall-cmd, --check-config]
+  changed_when: false
+  when: hadar_firewall.changed
+
+- name: Apply changed firewall policy
+  ansible.builtin.command:
+    argv: [firewall-cmd, --reload]
+  changed_when: true
+  when: hadar_firewall.changed

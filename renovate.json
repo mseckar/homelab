@@ -1,6 +1,5 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "dependencyDashboard": true,
   "dependencyDashboardApproval": true,
   "extends": [
     "config:recommended"
@@ -31,20 +30,45 @@
         "patch"
       ],
       "groupName": "terraform minor and patch updates"
-    }
-  ],
-  "customManagers": [
+    },
     {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^ansible/playbooks/templates/.+\\.ya?ml\\.j2$/",
-        "/^ansible/playbooks/templates/.+\\.toml\\.j2$/"
+      "matchManagers": [
+        "docker-compose"
       ],
-      "matchStrings": [
-        "image:\\s+[\"']?(?<depName>[^:\\s\"']+):(?<currentValue>[^\\s\"']+)[\"']?",
-        "image\\s*=\\s*[\"'](?<depName>[^:\\s\"']+):(?<currentValue>[^\\s\"']+)[\"']"
+      "matchFileNames": [
+        "ansible/roles/hadar/files/compose.yml"
       ],
-      "datasourceTemplate": "docker"
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Hadar container images"
+    },
+    {
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchFileNames": [
+        "ansible/roles/polaris/files/compose.yml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Polaris container images"
+    },
+    {
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchFileNames": [
+        "ansible/roles/satisfactory/files/compose.yml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Satisfactory container images"
     }
   ]
 }

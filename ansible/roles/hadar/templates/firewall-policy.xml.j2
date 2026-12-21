@@ -5,19 +5,10 @@
   <egress-zone name="HOST"/>
   <port port="8123" protocol="tcp"/>
   <port port="5353" protocol="udp"/>
-{% if hadar_matter_enabled %}
+{% if hadar_matter_enabled | bool %}
   <port port="{{ hadar_matter_web_port }}" protocol="tcp"/>
 {% for port in hadar_matter_ports %}
   <port port="{{ port }}" protocol="udp"/>
 {% endfor %}
-{% endif %}
-{% if hadar_portainer_enabled %}
-{% for source in hadar_portainer_server_cidrs %}
-  <rule family="{{ 'ipv6' if ':' in source else 'ipv4' }}" priority="-200">
-    <source address="{{ source }}"/>
-    <port port="9001" protocol="tcp"/><accept/>
-  </rule>
-{% endfor %}
-  <rule priority="-100"><port port="9001" protocol="tcp"/><drop/></rule>
 {% endif %}
 </policy>

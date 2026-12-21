@@ -1,0 +1,26 @@
+[Unit]
+Description={{ podman_compose_project }} container stack
+Wants=network-online.target
+After=network-online.target
+{% if podman_compose_socket | bool %}
+Requires=podman.socket
+After=podman.socket
+{% endif %}
+{% if podman_compose_mounts %}
+RequiresMountsFor={{ podman_compose_mounts | join(' ') }}
+{% endif %}
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ podman_compose_dir }}
+Environment=PATH={{ podman_compose_path }}
+Environment=PODMAN_COMPOSE_PROVIDER={{ podman_compose_provider.stdout }}
+ExecStart=/usr/bin/podman compose -f compose.yml up -d
+ExecReload=/usr/bin/podman compose -f compose.yml up -d
+ExecStop=/usr/bin/podman compose -f compose.yml down
+TimeoutStartSec=900
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

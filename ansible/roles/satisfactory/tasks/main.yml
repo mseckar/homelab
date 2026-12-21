@@ -1,0 +1,42 @@
+---
+- name: Assert required Satisfactory variables are set
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == "RedHat"
+      - satisfactory_base_dir | length > 0
+      - satisfactory_config_dir | length > 0
+      - satisfactory_container_name | length > 0
+      - satisfactory_maxplayers | int > 0
+      - satisfactory_puid | int >= 0
+      - satisfactory_pgid | int >= 0
+
+- name: Install the container runtime
+  ansible.builtin.import_role:
+    name: podman_compose
+    tasks_from: install
+
+- name: Create the writable game configuration directory
+  ansible.builtin.file:
+    path: "{{ satisfactory_config_dir }}"
+    state: directory
+    owner: "{{ satisfactory_puid }}"
+    group: "{{ satisfactory_pgid }}"
+    mode: "0755"
+
+- name: Configure host timezone
+  community.general.timezone:
+    name: "{{ homelab_timezone }}"
+  when: homelab_timezone | length > 0
+
+- name: Allow game traffic
+  ansible.builtin.import_role:
+    name: firewall
+  vars:
+    firewall_ports: [7777/tcp, 7777/udp, 8888/tcp]
+
+- name: Deploy Satisfactory
+  ansible.builtin.import_role:
+    name: podman_compose
+  vars:
+    podman_compose_project: satisfactory
+    podman_compose_dir: "{{ satisfactory_base_dir }}"

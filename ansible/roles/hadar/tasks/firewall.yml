@@ -1,0 +1,21 @@
+---
+- name: Enable firewall
+  ansible.builtin.systemd_service:
+    name: firewalld
+    enabled: true
+    state: started
+
+- name: Read the LAN interface's firewall zone
+  ansible.builtin.command:
+    argv: [firewall-cmd, --get-zone-of-interface, "{{ hadar_lan_interface }}"]
+  register: hadar_lan_zone
+  changed_when: false
+
+- name: Block unsolicited inbound VPN traffic
+  ansible.posix.firewalld:
+    interface: tun-hadar
+    zone: block
+    permanent: true
+    immediate: true
+    state: enabled
+  when: hadar_vpn_enabled | bool

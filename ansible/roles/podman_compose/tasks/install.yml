@@ -1,0 +1,21 @@
+---
+- name: Install Podman and pip
+  ansible.builtin.dnf:
+    name: [podman, python3-pip]
+    state: present
+
+- name: Install the Compose provider
+  ansible.builtin.pip:
+    name: podman-compose
+    version: "{{ podman_compose_provider_version | default(omit, true) }}"
+    executable: pip3
+    state: present
+  environment:
+    PATH: "{{ podman_compose_path }}"
+
+- name: Enable the local Podman API when required
+  ansible.builtin.systemd_service:
+    name: podman.socket
+    enabled: true
+    state: started
+  when: podman_compose_socket | bool

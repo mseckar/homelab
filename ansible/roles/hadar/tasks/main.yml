@@ -1,0 +1,66 @@
+---
+- name: Check whether the stack is already installed
+  ansible.builtin.stat:
+    path: /etc/systemd/system/hadar.service
+  register: hadar_service_unit
+  tags: always
+
+- name: Validate Hadar inputs
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Install the container runtime
+  ansible.builtin.import_role:
+    name: podman_compose
+    tasks_from: install
+
+- name: Install application dependencies
+  ansible.builtin.dnf:
+    name: [firewalld, python3-firewall]
+    state: present
+
+- name: Create stack and backup directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - "/srv/hadar"
+    - "/srv/hadar/config"
+    - "/srv/hadar/config/home-assistant"
+    - "/srv/hadar/config/matter-hub"
+    - "/srv/backups/hadar"
+
+- name: Prepare Home Assistant SSH files
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Prepare the firewall and isolate the VPN interface
+  ansible.builtin.import_tasks: firewall.yml
+
+- name: Manage the host VPN
+  ansible.builtin.import_tasks: vpn.yml
+
+- name: Run the optional Hadar backup
+  ansible.builtin.import_tasks: backup.yml
+
+- name: Deploy Hadar
+  ansible.builtin.import_role:
+    name: podman_compose
+  vars:
+    podman_compose_project: hadar
+    podman_compose_dir: /srv/hadar
+    podman_compose_force: "{{ hadar_force_deploy | default(false) }}"
+
+# Keep existing LAN restrictions until obsolete containers have been removed.
+- name: Apply the LAN policy for the deployed services
+  ansible.builtin.import_tasks: lan-policy.yml
+
+- name: Wait for Home Assistant
+  ansible.builtin.uri:
+    url: http://127.0.0.1:8123/
+    status_code: [200, 302]
+  register: hadar_ready
+  until: hadar_ready is succeeded
+  retries: 60
+  delay: 5

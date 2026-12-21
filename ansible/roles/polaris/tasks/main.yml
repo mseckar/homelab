@@ -1,0 +1,117 @@
+---
+- name: Validate Polaris prerequisites
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Install the container runtime
+  ansible.builtin.import_role:
+    name: podman_compose
+    tasks_from: install
+  vars:
+    podman_compose_socket: true
+    # Keep the existing provider on the DNS host.
+    podman_compose_provider_version: null
+    podman_compose_path: "{{ polaris_bin_path }}"
+
+- name: Create Polaris directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ polaris_base_dir }}"
+    - "{{ polaris_base_dir }}/config"
+    - "{{ polaris_base_dir }}/data"
+    - "{{ polaris_base_dir }}/data/traefik"
+
+- name: Restrict persistent service directories
+  ansible.builtin.file:
+    path: "{{ polaris_base_dir }}/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - data/authentik-db
+    - data/technitium
+    - data/vaultwarden
+    - config/technitium
+    - config/traefik/dynamic
+    - config/vaultwarden-backup
+
+- name: Allow the Authentik server and worker to share their data
+  ansible.builtin.file:
+    path: "{{ polaris_base_dir }}/data/authentik"
+    state: directory
+    owner: "1000"
+    group: "1000"
+    mode: "0700"
+
+- name: Copy Polaris Compose file
+  ansible.builtin.copy:
+    src: compose.yml
+    dest: "{{ polaris_base_dir }}/compose.yml"
+    mode: "0644"
+  register: polaris_compose_file
+
+- name: Copy Traefik routers, middlewares and services
+  ansible.builtin.copy:
+    src: dynamic.yml
+    dest: "{{ polaris_base_dir }}/config/traefik/dynamic/dynamic.yml"
+    mode: "0600"
+
+- name: Stage the initial Technitium administrator password
+  ansible.builtin.copy:
+    content: "{{ polaris_technitium_admin_password }}"
+    dest: "{{ polaris_base_dir }}/config/technitium-admin-password"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Ensure Traefik ACME storage file exists
+  ansible.builtin.file:
+    path: "{{ polaris_base_dir }}/data/traefik/acme.json"
+    state: touch
+    mode: "0600"
+    access_time: preserve
+    modification_time: preserve
+
+- name: Render Polaris env file
+  ansible.builtin.template:
+    src: polaris.env.j2
+    dest: "{{ polaris_base_dir }}/.env"
+    mode: "0600"
+  no_log: true
+  diff: false
+  register: polaris_env_file
+
+- name: Install systemd unit for Polaris
+  ansible.builtin.template:
+    src: polaris.service.j2
+    dest: /etc/systemd/system/polaris.service
+    mode: "0644"
+  register: polaris_unit
+
+# ExecReload runs Compose up in place. Restarting the unit would run down first.
+- name: Start Polaris or reload changed stack configuration
+  ansible.builtin.systemd_service:
+    name: polaris.service
+    enabled: true
+    daemon_reload: "{{ polaris_unit.changed }}"
+    state: >-
+      {{ 'reloaded' if polaris_compose_file.changed or polaris_env_file.changed or polaris_unit.changed
+         else 'started' }}
+
+- name: List running containers
+  ansible.builtin.command:
+    cmd: /usr/bin/podman ps --filter status=running --format {{ '{{.Names}}' }}
+  changed_when: false
+  register: polaris_running
+
+- name: Verify that every Polaris container is running
+  vars:
+    compose: "{{ lookup('ansible.builtin.file', role_path ~ '/files/compose.yml') | from_yaml }}"
+    expected: "{{ compose.services.values() | map(attribute='container_name') | list }}"
+    missing: "{{ expected | difference(polaris_running.stdout_lines) | sort }}"
+  ansible.builtin.assert:
+    that: missing | length == 0
+    fail_msg: "Polaris containers missing or stopped: {{ missing | join(', ') }}. Check sudo podman ps -a."

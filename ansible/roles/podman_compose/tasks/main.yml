@@ -1,0 +1,41 @@
+---
+# The application role imports install before its host-specific setup.
+- name: Find the installed Compose provider
+  ansible.builtin.shell: command -v podman-compose
+  environment:
+    PATH: "{{ podman_compose_path }}"
+  register: podman_compose_provider
+  changed_when: false
+
+- name: Protect the rootful stack definition from application writes
+  ansible.builtin.file:
+    path: "{{ podman_compose_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Copy the application Compose file
+  ansible.builtin.copy:
+    src: "{{ ansible_parent_role_paths[0] }}/files/compose.yml"
+    dest: "{{ podman_compose_dir }}/compose.yml"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+
+- name: Render the private Compose environment
+  ansible.builtin.template:
+    src: "{{ ansible_parent_role_paths[0] }}/templates/.env.j2"
+    dest: "{{ podman_compose_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+  no_log: true
+
+- name: Reconcile the selected Compose services
+  ansible.builtin.import_tasks: deploy.yml
+  environment:
+    PATH: "{{ podman_compose_path }}"
+    PODMAN_COMPOSE_PROVIDER: "{{ podman_compose_provider.stdout }}"
