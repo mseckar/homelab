@@ -32,6 +32,7 @@ __pycache__/
 
 # Controller-only VPN profile and local stack
 /ansible/files/hadar/client.ovpn
+/ansible/roles/polaris/files/dynamic.yml
 /ansible/inventory/group_vars/mira/
 /ansible/playbooks/mira.yml
 /ansible/playbooks/templates/mira/
