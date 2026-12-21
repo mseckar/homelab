@@ -1,4 +1,13 @@
 ---
+- name: Require the private Traefik configuration on the controller
+  ansible.builtin.assert:
+    that:
+      - (role_path ~ '/files/dynamic.yml') is ansible.builtin.file
+    fail_msg: >-
+      Missing {{ role_path }}/files/dynamic.yml on the Ansible controller.
+      Restore it from a private backup or copy dynamic.example.yml in the same
+      directory to dynamic.yml and customize it before deploying.
+
 - name: Assert RedHat-family host
   ansible.builtin.assert:
     that:

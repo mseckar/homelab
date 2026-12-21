@@ -55,7 +55,11 @@
   ansible.builtin.copy:
     src: dynamic.yml
     dest: "{{ polaris_base_dir }}/config/traefik/dynamic/dynamic.yml"
+    owner: root
+    group: root
     mode: "0600"
+  no_log: true
+  diff: false
 
 - name: Stage the initial Technitium administrator password
   ansible.builtin.copy:
