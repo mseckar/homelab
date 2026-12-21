@@ -1,0 +1,153 @@
+---
+- name: Validate Compose and resolve enabled profiles
+  ansible.builtin.command:
+    cmd: /usr/bin/podman compose -f compose.yml config
+    chdir: "{{ podman_compose_dir }}"
+  register: podman_compose_config
+  changed_when: false
+  no_log: true
+
+- name: Extract only the expected container names and images
+  vars:
+    config: "{{ podman_compose_config.stdout | from_yaml }}"
+    services: "{{ config.services.values() | list }}"
+  ansible.builtin.set_fact:
+    podman_compose_names: "{{ services | map(attribute='container_name') | list }}"
+    podman_compose_images: "{{ services | map(attribute='image') | list }}"
+    podman_compose_service_by_name: "{{ dict((services | map(attribute='container_name')) | zip(config.services.keys())) }}"
+    podman_compose_resolved_project: "{{ config.name }}"
+  no_log: true
+
+- name: Require explicit unique container names before reconciliation
+  ansible.builtin.assert:
+    that:
+      - podman_compose_resolved_project == podman_compose_project
+      - podman_compose_names | length > 0
+      - podman_compose_names | unique | length == podman_compose_names | length
+      - podman_compose_names | reject('match', '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') | list | length == 0
+
+- name: Check the local image cache
+  ansible.builtin.command:
+    argv: [/usr/bin/podman, image, exists, "{{ item }}"]
+  register: podman_compose_cache
+  changed_when: false
+  failed_when: podman_compose_cache.rc not in [0, 1]
+  loop: "{{ podman_compose_images | unique }}"
+
+- name: Fetch missing images before changing running containers
+  ansible.builtin.command:
+    argv: [/usr/bin/podman, pull, "{{ item }}"]
+  loop: "{{ podman_compose_cache.results | selectattr('rc', 'eq', 1) | map(attribute='item') | list }}"
+  changed_when: true
+
+- name: Resolve cached image IDs for each container
+  ansible.builtin.command:
+    argv: "{{ ['/usr/bin/podman', 'image', 'inspect', '--format', '{{.ID}}'] + (podman_compose_images | unique) }}"
+  register: podman_compose_image_ids
+  changed_when: false
+  failed_when: >-
+    podman_compose_image_ids.rc != 0 or
+    podman_compose_image_ids.stdout_lines | length != podman_compose_images | unique | length
+
+- name: Record the desired running state
+  vars:
+    images: "{{ dict((podman_compose_images | unique) | zip(podman_compose_image_ids.stdout_lines)) }}"
+  ansible.builtin.set_fact:
+    podman_compose_expected: >-
+      {{ podman_compose_names | zip(podman_compose_images | map('extract', images))
+         | map('join', ' running ') | sort }}
+
+- name: Install the stack unit
+  ansible.builtin.template:
+    src: compose.service.j2
+    dest: "/etc/systemd/system/{{ podman_compose_project }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: podman_compose_unit
+
+- name: Inspect this project's containers before deployment
+  ansible.builtin.command:
+    argv: &project_containers
+      - /usr/bin/podman
+      - ps
+      - --all
+      - --no-trunc
+      - --filter
+      - "label=io.podman.compose.project={{ podman_compose_project }}"
+      - --format
+      - "{{ '{{.Names}} {{.State}} {{.ImageID}} {{.ID}}' }}"
+  register: podman_compose_before
+  changed_when: false
+
+# Provider 1.6.0 passes --remove-orphans to a partial down, which can
+# remove unchanged services. Limit removal to obsolete project members.
+- name: Remove only containers absent from the desired project
+  ansible.builtin.command:
+    argv: [/usr/bin/podman, rm, --force, "{{ item.split()[3] }}"]
+  loop: "{{ podman_compose_before.stdout_lines }}"
+  when: item.split()[0] not in podman_compose_names
+  changed_when: true
+
+# Compare with the last successful deployment so an interrupted run can retry
+# even when the new files are already on disk. Store only a digest.
+- name: Check whether this configuration has been applied
+  ansible.builtin.copy: &applied_config
+    content: "{{ podman_compose_config.stdout | hash('sha256') }}"
+    dest: "{{ podman_compose_dir }}/.applied"
+    owner: root
+    group: root
+    mode: "0600"
+  check_mode: true
+  register: podman_compose_pending
+  diff: false
+
+# The provider compares service configurations, so a locally replaced image
+# under the same tag needs explicit recreation even with an unchanged YAML.
+- name: Repair image drift for services with unchanged configuration
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/podman
+      - compose
+      - -f
+      - compose.yml
+      - up
+      - -d
+      - --force-recreate
+      - "{{ podman_compose_service_by_name[item.split()[0]] }}"
+    chdir: "{{ podman_compose_dir }}"
+  loop: "{{ podman_compose_before.stdout_lines }}"
+  when:
+    - not podman_compose_pending.changed
+    - item.split()[0] in podman_compose_names
+    - (item.split()[0] ~ ' running ' ~ item.split()[2]) not in podman_compose_expected
+  changed_when: true
+  no_log: true
+
+# A oneshot unit can remain active even when a container has disappeared.
+- name: Start the stack or apply changes in place
+  vars:
+    current: "{{ podman_compose_before.stdout_lines | map('regex_replace', ' [^ ]+$', '') | sort }}"
+  ansible.builtin.systemd_service:
+    name: "{{ podman_compose_project }}.service"
+    enabled: true
+    daemon_reload: "{{ podman_compose_unit.changed }}"
+    state: >-
+      {{ 'reloaded' if podman_compose_pending.changed or podman_compose_unit.changed
+         or current != podman_compose_expected or podman_compose_force | default(false) | bool
+         else 'started' }}
+  no_log: true
+
+- name: Verify the running containers and their image IDs
+  ansible.builtin.command:
+    argv: *project_containers
+  register: podman_compose_after
+  changed_when: false
+  failed_when: >-
+    podman_compose_after.rc != 0 or
+    podman_compose_after.stdout_lines | map('regex_replace', ' [^ ]+$', '') | sort != podman_compose_expected
+
+- name: Mark this configuration as successfully applied
+  ansible.builtin.copy: *applied_config
+  when: podman_compose_pending.changed
+  diff: false

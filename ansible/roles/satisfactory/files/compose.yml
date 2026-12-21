@@ -1,0 +1,18 @@
+name: satisfactory
+services:
+  satisfactory-server:
+    container_name: "${SATISFACTORY_NAME}"
+    hostname: "${SATISFACTORY_NAME}"
+    image: docker.io/wolveix/satisfactory-server:v1.9.10
+    ports:
+      - "7777:7777/tcp"
+      - "7777:7777/udp"
+      - "8888:8888/tcp"
+    volumes:
+      - "${SATISFACTORY_CONFIG_DIR}:/config:Z"
+    environment:
+      MAXPLAYERS: "${MAXPLAYERS}"
+      PGID: "${PGID}"
+      PUID: "${PUID}"
+      STEAMBETA: "${STEAMBETA}"
+    restart: unless-stopped

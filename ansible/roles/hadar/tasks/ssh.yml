@@ -1,0 +1,54 @@
+---
+- name: Configure Home Assistant's SSH identity
+  tags: hadar_ssh
+  when: hadar_ssh_private_key | default('') | length > 0
+  vars:
+    # Preserve the complete :Z mount context, including Podman's MCS range.
+    hadar_ssh_selinux_parts: "{{ hadar_ssh_config_label.stdout.split(':', 3) if hadar_ssh_config_label.stdout is defined else [] }}"
+  block:
+    - name: Read the Home Assistant configuration directory's SELinux label
+      ansible.builtin.command:
+        argv: [stat, '--format=%C', /srv/hadar/config/home-assistant]
+      register: hadar_ssh_config_label
+      changed_when: false
+      check_mode: false
+      when: ansible_facts.get('selinux', {}).get('status', 'disabled') == 'enabled'
+
+    - name: Create persistent SSH directory
+      ansible.builtin.file:
+        path: /srv/hadar/config/home-assistant/.ssh
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+        seuser: "{{ hadar_ssh_selinux_parts[0] | default(omit) }}"
+        serole: "{{ hadar_ssh_selinux_parts[1] | default(omit) }}"
+        setype: "{{ hadar_ssh_selinux_parts[2] | default(omit) }}"
+        selevel: "{{ hadar_ssh_selinux_parts[3] | default(omit) }}"
+
+    - name: Install Home Assistant's private SSH key
+      ansible.builtin.copy:
+        content: "{{ hadar_ssh_private_key | trim }}\n"
+        dest: /srv/hadar/config/home-assistant/.ssh/id_ed25519
+        owner: root
+        group: root
+        mode: '0600'
+        seuser: "{{ hadar_ssh_selinux_parts[0] | default(omit) }}"
+        serole: "{{ hadar_ssh_selinux_parts[1] | default(omit) }}"
+        setype: "{{ hadar_ssh_selinux_parts[2] | default(omit) }}"
+        selevel: "{{ hadar_ssh_selinux_parts[3] | default(omit) }}"
+      no_log: true
+      diff: false
+
+    - name: Install verified SSH host keys
+      ansible.builtin.copy:
+        content: "{{ hadar_ssh_known_hosts | join('\n') }}\n"
+        dest: /srv/hadar/config/home-assistant/.ssh/known_hosts
+        owner: root
+        group: root
+        mode: '0600'
+        seuser: "{{ hadar_ssh_selinux_parts[0] | default(omit) }}"
+        serole: "{{ hadar_ssh_selinux_parts[1] | default(omit) }}"
+        setype: "{{ hadar_ssh_selinux_parts[2] | default(omit) }}"
+        selevel: "{{ hadar_ssh_selinux_parts[3] | default(omit) }}"
+      when: hadar_ssh_known_hosts | default([]) | length > 0

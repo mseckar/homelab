@@ -1,0 +1,24 @@
+---
+- name: Gather firewall service state
+  ansible.builtin.service_facts:
+
+- name: Configure application ports when firewalld is running
+  when: ansible_facts.services.get('firewalld.service', {}).get('state') == 'running'
+  block:
+    - name: Install firewalld Python bindings
+      ansible.builtin.dnf:
+        name: python3-firewall
+        state: present
+
+    - name: Allow application ports now and after reboot
+      ansible.posix.firewalld:
+        port: "{{ item }}"
+        state: enabled
+        permanent: true
+        immediate: true
+      loop: "{{ firewall_ports }}"
+
+- name: Warn when firewalld is inactive
+  ansible.builtin.debug:
+    msg: "firewalld is inactive. Check upstream access to {{ firewall_ports | join(', ') }}."
+  when: ansible_facts.services.get('firewalld.service', {}).get('state') != 'running'

@@ -1,0 +1,34 @@
+name: hadar
+services:
+  home-assistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.0
+    container_name: home-assistant
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 90s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: "${HADAR_TZ}"
+    volumes:
+      - /srv/hadar/config/home-assistant:/config:Z
+
+  matter-hub:
+    profiles: [matter]
+    image: ghcr.io/riddix/home-assistant-matter-hub:2.0.59
+    container_name: matter-hub
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - home-assistant
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HAMH_HOME_ASSISTANT_URL: http://127.0.0.1:8123
+      HAMH_HOME_ASSISTANT_ACCESS_TOKEN: "${HADAR_MATTER_TOKEN}"
+      HAMH_HTTP_PORT: "${HADAR_MATTER_PORT}"
+      HAMH_HTTP_AUTH_USERNAME: "${HADAR_MATTER_USERNAME}"
+      HAMH_HTTP_AUTH_PASSWORD: "${HADAR_MATTER_PASSWORD}"
+      HAMH_MDNS_NETWORK_INTERFACE: "${HADAR_LAN_INTERFACE}"
+    volumes:
+      - /srv/hadar/config/matter-hub:/data:Z

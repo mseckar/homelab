@@ -1,0 +1,86 @@
+---
+- name: Configure the host VPN independently of containers
+  when: hadar_vpn_enabled | bool
+  block:
+    - name: Install the EPEL repository required for OpenVPN
+      ansible.builtin.dnf:
+        name: epel-release
+        state: present
+
+    - name: Install distribution OpenVPN package
+      ansible.builtin.dnf:
+        name: openvpn
+        state: present
+
+    - name: Create private OpenVPN configuration directory
+      ansible.builtin.file:
+        path: /etc/openvpn/client
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Configure split-tunnel client outside application containers
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "/etc/openvpn/client/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: '0600'
+      loop:
+        - {src: client.conf.j2, dest: hadar.conf}
+        - {src: vpn-routes.j2, dest: hadar.routes}
+      register: ha_vpn_config
+      no_log: true
+
+    - name: Store unattended VPN credentials
+      ansible.builtin.copy:
+        content: "{{ hadar_vpn_username }}\n{{ hadar_vpn_password }}\n"
+        dest: /etc/openvpn/client/hadar.auth
+        owner: root
+        group: root
+        mode: '0600'
+      register: ha_vpn_auth
+      no_log: true
+
+    - name: Create OpenVPN systemd override directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/openvpn-client@hadar.service.d
+        state: directory
+        mode: '0755'
+
+    - name: Retry failed VPN connections without a systemd start limit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/openvpn-client@hadar.service.d/restart.conf
+        mode: '0644'
+        content: |
+          [Unit]
+          Wants=network-online.target
+          After=network-online.target
+          StartLimitIntervalSec=0
+          [Service]
+          Restart=on-failure
+          RestartSec=10
+      register: ha_vpn_unit
+
+    - name: Enable VPN client and apply configuration changes
+      ansible.builtin.systemd_service:
+        name: openvpn-client@hadar.service
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if (ha_vpn_config.changed or ha_vpn_auth.changed or ha_vpn_unit.changed) else 'started' }}"
+
+- name: Check for a previously configured VPN
+  ansible.builtin.stat:
+    path: /etc/openvpn/client/hadar.conf
+  register: hadar_previous_vpn
+  when: not (hadar_vpn_enabled | bool)
+
+- name: Stop VPN when disabled
+  ansible.builtin.systemd_service:
+    name: openvpn-client@hadar.service
+    enabled: false
+    state: stopped
+  when:
+    - not (hadar_vpn_enabled | bool)
+    - hadar_previous_vpn.stat.exists

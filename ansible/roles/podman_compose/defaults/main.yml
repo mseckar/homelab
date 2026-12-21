@@ -1,0 +1,5 @@
+---
+podman_compose_provider_version: "1.6.0"
+podman_compose_path: /usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+podman_compose_socket: false
+podman_compose_mounts: []

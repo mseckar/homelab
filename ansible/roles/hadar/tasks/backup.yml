@@ -1,0 +1,23 @@
+---
+# Explicit maintenance action; normal deployment does not stop the stack.
+- name: Back up the current stack before an upgrade
+  tags: [never, hadar_backup]
+  when: hadar_service_unit.stat.exists
+  block:
+    - name: Stop the stack for a consistent backup
+      ansible.builtin.systemd_service:
+        name: hadar.service
+        state: stopped
+    - name: Save deployed configuration and data
+      community.general.archive:
+        path:
+          - "/srv/hadar"
+          - /etc/systemd/system/hadar.service
+        dest: "/srv/backups/hadar/{{ ansible_facts['date_time']['iso8601_basic_short'] }}.tar.gz"
+        format: gz
+        mode: '0600'
+  always:
+    - name: Bring the current stack back after the backup attempt
+      ansible.builtin.systemd_service:
+        name: hadar.service
+        state: started

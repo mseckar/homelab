@@ -1,0 +1,35 @@
+---
+- name: Require a Matter Hub access token after HA onboarding
+  ansible.builtin.assert:
+    that:
+      - hadar_matter_token | default('') | length > 20
+      - "'REPLACE' not in (hadar_matter_token | default('REPLACE'))"
+      - hadar_matter_admin_username | length > 0
+      - hadar_matter_admin_password | length >= 16
+      - "'REPLACE' not in hadar_matter_admin_password"
+      # python-dotenv expands braced references even in quoted values.
+      - >-
+        [hadar_matter_token, hadar_matter_admin_username, hadar_matter_admin_password]
+        | select('search', '[$][{]') | list | length == 0
+  when: hadar_matter_enabled | bool
+  no_log: true
+
+- name: Validate unattended VPN inputs without exposing them
+  ansible.builtin.assert:
+    that:
+      - hadar_vpn_profile_file is match('^/')
+      - hadar_vpn_username | length > 0
+      - hadar_vpn_password | length > 0
+      - "'REPLACE' not in hadar_vpn_username"
+      - "'REPLACE' not in hadar_vpn_password"
+      - "'\n' not in hadar_vpn_username"
+      - "'\n' not in hadar_vpn_password"
+      - "'\r' not in hadar_vpn_username"
+      - "'\r' not in hadar_vpn_password"
+      - hadar_vpn_route is match('^[0-9.]+/[0-9]{1,2}$')
+      - hadar_vpn_gateway is match('^[0-9.]+$')
+      # Only a self-contained client export: no executable hooks or includes.
+      - lookup('ansible.builtin.file', hadar_vpn_profile_file) is not regex('(?m)^\s*(?:--)?(?:config|cd|chroot|up|down|route-up|route-pre-down|ipchange|iproute|tls-verify|tls-crypt-v2-verify|plugin|management|script-security|askpass)\b')
+    fail_msg: Supply a trusted, self-contained unattended client .ovpn and single-line credentials. See docs/hadar.md.
+  when: hadar_vpn_enabled | bool
+  no_log: true
