@@ -1,0 +1,7 @@
+ip: 192.0.2.70
+vm:
+  cpu: 4
+  ram: 4096
+  disk: 100
+  tags: [server]
+dns: {}

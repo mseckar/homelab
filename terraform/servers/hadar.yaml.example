@@ -1,0 +1,7 @@
+ip: 192.0.2.50
+vm:
+  enabled: false
+  cpu: 2
+  ram: 4096
+  disk: 64
+  tags: [podman]
