@@ -1,0 +1,5 @@
+server       = "192.0.2.90"
+zone         = "home.example.com."
+reverse_zone = "2.0.192.in-addr.arpa."
+key_name     = "terraform.home.example.com."
+key_secret   = "secret"
