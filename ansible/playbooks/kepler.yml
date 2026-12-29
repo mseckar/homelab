@@ -13,5 +13,62 @@
       run_once: true
       tags: always
 
+- name: Prepare Kepler local persistent storage
+  hosts: kepler
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require a writable mount at the application directory
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --raw, --output, SOURCE, --options, rw, --mountpoint, "{{ kepler_app_mount }}"]
+      register: kepler_mount
+      changed_when: false
+      check_mode: false
+
+    - name: Require the application disk prepared by bootstrap
+      ansible.builtin.command:
+        argv: [lsblk, --nodeps, --noheadings, --raw, --output, SERIAL, "{{ kepler_mount.stdout }}"]
+      register: kepler_disk
+      changed_when: false
+      check_mode: false
+      failed_when: kepler_disk.rc != 0 or kepler_disk.stdout != 'appdata'
+
+    - name: Install container SELinux policy and management tools
+      ansible.builtin.dnf:
+        name: [container-selinux, policycoreutils-python-utils]
+        state: present
+
+    - name: Persist the same SELinux type as the default K3s storage tree
+      community.general.sefcontext:
+        target: "{{ kepler_storage_path }}(/.*)?"
+        setype: container_file_t
+
+    - name: Prepare the local volume directory without relabeling existing volumes
+      ansible.builtin.file:
+        path: "{{ kepler_storage_path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+        setype: container_file_t
+
+    - name: Create the K3s systemd drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/k3s.service.d
+        state: directory
+        mode: "0755"
+
+    # The upstream role reloads systemd before starting K3s.
+    - name: Require the application mount on every K3s start
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/k3s.service.d/storage.conf
+        mode: "0644"
+        content: |
+          [Unit]
+          RequiresMountsFor={{ kepler_app_mount }}
+          AssertPathIsMountPoint={{ kepler_app_mount }}
+          AssertPathIsReadWrite={{ kepler_app_mount }}
+
 - name: Import upstream k3s-ansible site playbook
   ansible.builtin.import_playbook: k3s.orchestration.site

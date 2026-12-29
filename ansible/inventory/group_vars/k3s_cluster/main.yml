@@ -3,6 +3,9 @@ k3s_version: v1.35.10+k3s1
 api_endpoint: "{{ hostvars[groups['server'][0]]['ansible_host'] |
   default(groups['server'][0]) }}"
 kubeconfig: "~/.kube/kepler.yaml"
+kepler_app_mount: /srv/kepler
+kepler_storage_path: "{{ kepler_app_mount }}/storage"
 server_config_yaml: |
   selinux: true
   secrets-encryption: true
+  default-local-storage-path: "{{ kepler_storage_path }}"
