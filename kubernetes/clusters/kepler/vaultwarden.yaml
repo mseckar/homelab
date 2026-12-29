@@ -23,3 +23,11 @@ spec:
     kind: SecretStore
     name: vaultwarden
     namespace: kepler-system
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    name: kepler-variables
+    namespace: kepler-system
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    name: cloudflare-dns-token
+    namespace: kepler-system

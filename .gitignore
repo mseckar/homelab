@@ -42,6 +42,3 @@ __pycache__/
 /terraform/servers/*.yaml
 /terraform/servers/*.yml
 *.tfplan
-
-# Kepler deployment settings
-/kubernetes/lan-tls.local.yaml

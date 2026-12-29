@@ -117,4 +117,4 @@ spec:
     webhook:
       url: "http://vaultwarden-bridge:8087/object/item/{{ .remoteRef.key }}"
       result:
-        jsonPath: "$.data.login.password"
+        jsonPath: "$.data.login.{{ .remoteRef.property }}"
