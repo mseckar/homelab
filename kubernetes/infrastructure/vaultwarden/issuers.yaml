@@ -1,0 +1,25 @@
+# Flux reads substituteFrom in this object's namespace. The controllers
+# stage creates kepler-system before the vaultwarden stage applies this file.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: issuers
+  namespace: kepler-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  path: ./kubernetes/infrastructure/issuers
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  dependsOn:
+    - name: vaultwarden
+      namespace: flux-system
+  postBuild:
+    substituteFrom:
+      - kind: Secret
+        name: kepler-variables
+  wait: true

@@ -11,7 +11,7 @@ Each server has one private YAML file. In the example zone, `polaris.yaml` defin
 ```mermaid
 flowchart LR
     accTitle: Homelab infrastructure
-    accDescr: Terraform provisions Proxmox guests and manages records in Technitium. Ansible configures six guest roles. Flux manages itself on Kepler. Operators apply certificates and secrets with kubectl.
+    accDescr: Terraform provisions Proxmox guests and manages records in Technitium. Ansible configures six guest roles. Flux manages Kepler controllers, secrets and certificate issuers.
     files["Server YAML"] --> vms["Terraform<br/>Proxmox"]
     files --> dns["Terraform<br/>DNS"]
     vms -->|VMs and IPs| ans["Ansible"]
@@ -25,11 +25,11 @@ flowchart LR
     end
     dns -->|A · PTR · CNAME| polaris
     ans --> polaris & hadar & game & runner & wazuh & kepler
-    kubectl["kubectl apply"] -.->|kubernetes/| kepler
+    flux["Flux · main"] -.->|kubernetes/| kepler
     classDef control fill:#16324f,stroke:#42668a,color:#fff
     classDef core fill:#ccfbf1,stroke:#0d9488,color:#134e4a
     classDef guest fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
-    class files,vms,dns,ans,kubectl control
+    class files,vms,dns,ans,flux control
     class polaris core
     class hadar,game,runner,wazuh,kepler guest
     style pve fill:transparent,stroke:#94a3b8
@@ -39,8 +39,8 @@ flowchart LR
 | --- | --- | --- |
 | VM resources, IPs, DNS names | [`terraform/servers/`](terraform/servers/) | [Two Terraform roots](docs/terraform.md) with separate state |
 | Guest OS, Podman Compose and systemd | [Group variables](ansible/inventory/group_vars/), [roles](ansible/roles/) | [Ansible playbooks](ansible/playbooks/) using [VM IPs from Terraform](ansible/inventory/terraform.py) |
-| Kepler Flux bootstrap | [Kepler sync root](kubernetes/clusters/kepler/) | [Bootstrap with kubectl](docs/kepler.md#bootstrap-flux), then Flux syncs itself from `main` |
-| Kepler certificates and secrets | [Kubernetes manifests](kubernetes/) | [Apply with kubectl](docs/kepler.md#install-the-controllers) |
+| Kepler Flux bootstrap | [Kepler sync root](kubernetes/clusters/kepler/) | [Bootstrap with kubectl](docs/kepler.md#bootstrap-flux), then Flux syncs from `main` |
+| Kepler certificates and secrets | [Infrastructure manifests](kubernetes/infrastructure/) | Flux and External Secrets after [Vaultwarden bootstrap](docs/kepler.md#connect-vaultwarden-and-issue-lan-certificates) |
 
 ## Day 0
 
@@ -215,7 +215,7 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 | [Hadar](docs/hadar.md) | Enable the VM. Set `hadar_matter_enabled: false` until Home Assistant onboarding finishes. |
 | [GitHub runner](ansible/playbooks/github-runner.yml) | Set the [GitHub URL and registration token](ansible/inventory/group_vars/github_runner/secrets.example.yml). Use `--limit github_runner`. |
 | [Wazuh](docs/wazuh.md) | Tag `wazuh` with `aio`. Install the upstream playbook, deploy the manager, then [install agents](docs/wazuh.md#deploy-agents) on guests tagged `agents`. |
-| [Kepler](docs/kepler.md) | Tag `kepler` with `server`. Install K3s and [bootstrap Flux](docs/kepler.md#bootstrap-flux). [Vaultwarden and DNS-01](docs/kepler.md#install-the-controllers) are separate. |
+| [Kepler](docs/kepler.md) | Tag `kepler` with `server`. Install K3s and [bootstrap Flux](docs/kepler.md#bootstrap-flux). Supply the [Vaultwarden credentials](docs/kepler.md#bootstrap-credentials) once. |
 
 ### Make a change
 
@@ -229,7 +229,7 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 | Update a service | `ansible/` | Edit group variables or review a [Renovate](renovate.json) image update. Rerun its playbook with `--limit`. |
 | Repair DNS permissions | `ansible/` | `ansible-playbook playbooks/polaris.yml --limit polaris --tags polaris_dns` |
 | Patch a guest | `ansible/` | `ansible-playbook playbooks/system-update.yml --limit polaris` can reboot the VM. |
-| Update Kepler controllers | `kubernetes/` | Review the versions in `charts.yaml`, then [apply and verify](docs/kepler.md#install-the-controllers). |
+| Update Kepler controllers | `kubernetes/` | Review the [chart versions](kubernetes/infrastructure/controllers/charts.yaml), merge to `main` and [verify](docs/kepler.md#install-the-controllers). |
 
 > [!IMPORTANT]
 > Keep both Terraform states, private inputs and service backups outside Git. Keep an independent DNS resolver for recovery. A full Polaris restart interrupts DNS. A [Hadar backup](docs/hadar.md#upgrades-and-backups) briefly stops Home Assistant.
