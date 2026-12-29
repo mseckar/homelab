@@ -1,0 +1,121 @@
+---
+- name: Find Technitium on the private Podman bridge
+  ansible.builtin.command:
+    cmd: /usr/bin/podman inspect --format '{% raw %}{{ .NetworkSettings.Networks.proxy.IPAddress }}{% endraw %}' technitium
+  register: polaris_dns_ip
+  changed_when: false
+  check_mode: false
+
+- name: Prepare Technitium for Terraform
+  vars:
+    dns_api: "http://{{ polaris_dns_ip.stdout }}:5380/api"
+    dns_controller: "{{ polaris_terraform_dns.controller_ip }}"
+    dns_existing: "{{ polaris_dns_list.json.response.zones | map(attribute='name') | list }}"
+    dns_missing: "{{ dns_zones | map(attribute='name') | difference(dns_existing) }}"
+    dns_key_needed: "{{ dns_key not in polaris_dns_settings.json.response.tsigKeys }}"
+    dns_key:
+      keyName: "{{ polaris_terraform_dns.key_name | lower | trim('.') }}"
+      sharedSecret: "{{ lookup('ansible.builtin.env', 'TF_VAR_key_secret') }}"
+      algorithmName: hmac-sha256
+    dns_zones:
+      - name: "{{ polaris_terraform_dns.zone | lower | trim('.') }}"
+        types: [A, CNAME]
+      - name: "{{ polaris_terraform_dns.reverse_zone | lower | trim('.') }}"
+        types: [PTR]
+  module_defaults:
+    ansible.builtin.uri:
+      method: POST
+      body_format: form-urlencoded
+      follow_redirects: none
+      use_proxy: false
+      use_netrc: false
+      headers:
+        Authorization: "Bearer {{ polaris_technitium_api_token | default(polaris_dns_session.json.token | default(''), true) }}"
+  no_log: true
+  block:
+    - name: Wait for the Technitium API
+      ansible.builtin.uri:
+        url: "{{ dns_api }}/dnsClient/healthCheck"
+        method: GET
+        headers: {}
+        timeout: 5
+      register: polaris_dns_health
+      until: polaris_dns_health.json.status | default('') == 'ok'
+      retries: 30
+      delay: 2
+      check_mode: false
+
+    - name: Sign in when no API token was supplied
+      ansible.builtin.uri:
+        url: "{{ dns_api }}/user/login"
+        headers: {}
+        body:
+          user: admin
+          pass: "{{ polaris_technitium_admin_password }}"
+      when: not (polaris_technitium_api_token | default(''))
+      register: polaris_dns_session
+      failed_when: polaris_dns_session.json.status | default('') != 'ok' or not polaris_dns_session.json.token
+      check_mode: false
+
+    - name: Read current DNS configuration
+      ansible.builtin.include_tasks: technitium-state.yml
+
+    # Both set endpoints replace entire lists. Keep rows owned by other keys.
+    - name: Configure the dedicated Terraform TSIG key
+      ansible.builtin.uri:
+        url: "{{ dns_api }}/settings/set"
+        body:
+          tsigKeys: >-
+            {%- for key in polaris_dns_settings.json.response.tsigKeys if key.keyName != dns_key.keyName -%}
+            {{ key.keyName }}|{{ key.sharedSecret }}|{{ key.algorithmName }}|
+            {%- endfor -%}
+            {{ dns_key.keyName }}|{{ dns_key.sharedSecret }}|{{ dns_key.algorithmName }}
+      when: dns_key_needed and not ansible_check_mode
+      register: polaris_dns_key_write
+      failed_when: polaris_dns_key_write.json.status | default('') != 'ok'
+      changed_when: true
+
+    - name: Create missing primary zones
+      ansible.builtin.uri:
+        url: "{{ dns_api }}/zones/create"
+        body:
+          zone: "{{ item }}"
+          type: Primary
+      loop: "{{ dns_missing }}"
+      when: not ansible_check_mode
+      register: polaris_dns_create
+      failed_when: polaris_dns_create.json.status | default('') != 'ok'
+      changed_when: true
+
+    - name: Restrict Terraform updates to the controller and required record types
+      ansible.builtin.uri:
+        url: "{{ dns_api }}/zones/options/set"
+        body:
+          zone: "{{ item.dns_zone.name }}"
+          update: UseSpecifiedNetworkACL
+          updateNetworkACL: "{{ dns_controller }}"
+          updateSecurityPolicies: >-
+            {%- for rule in item.json.response.updateSecurityPolicies | default([]) if rule.tsigKeyName != dns_key.keyName -%}
+            {{ rule.tsigKeyName }}|{{ rule.domain }}|{{ rule.allowedTypes | join(',') }}|
+            {%- endfor -%}
+            {{ dns_key.keyName }}|*.{{ item.dns_zone.name }}|{{ item.dns_zone.types | join(',') }}
+      loop: "{{ polaris_dns_options.results }}"
+      when: not ansible_check_mode and (item is skipped or item.changed)
+      register: polaris_dns_policy_write
+      failed_when: polaris_dns_policy_write.json.status | default('') != 'ok'
+      changed_when: true
+
+    - name: Verify the saved configuration after writes
+      ansible.builtin.include_tasks: technitium-state.yml
+      vars:
+        verify_dns: true
+      when: polaris_dns_key_write.changed or polaris_dns_policy_write.changed
+
+  always:
+    - name: Close the temporary admin session
+      ansible.builtin.uri:
+        url: "{{ dns_api }}/user/logout"
+      when: polaris_dns_session.json.token is defined
+      register: polaris_dns_logout
+      failed_when: polaris_dns_logout.json.status | default('') != 'ok'
+      check_mode: false

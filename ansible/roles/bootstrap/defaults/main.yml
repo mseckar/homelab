@@ -1,0 +1,13 @@
+---
+bootstrap_upgrade_packages: true
+bootstrap_reboot_if_needed: true
+bootstrap_timezone: "{{ homelab_timezone | default('') }}"
+bootstrap_base_packages:
+  - python3
+  - python3-libselinux
+  - sudo
+  - rsync
+  - git
+  - curl
+  - vim-enhanced
+bootstrap_login_user: "{{ ansible_user }}"

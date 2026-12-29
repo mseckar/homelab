@@ -63,6 +63,7 @@ def empty_inventory():
 
 def build_inventory(vms):
     inventory = empty_inventory()
+    vm_groups = {safe_group_name(key): key for key in vms}
 
     for key, vm in sorted(vms.items()):
         hostname = vm["name"]
@@ -76,18 +77,18 @@ def build_inventory(vms):
 
         inventory["_meta"]["hostvars"][hostname] = hostvars
         inventory["all_vms"]["hosts"].append(hostname)
-        if "kubernetes" in vm["tags"]:
-            inventory["server"]["hosts"].append(hostname)
 
-        group_names = {key}
-        group_names.update(f"tag_{tag}" for tag in vm["tags"])
-
-        for group_name in sorted(group_names):
-            safe_name = safe_group_name(group_name)
-            inventory.setdefault(safe_name, {"hosts": []})
-            inventory[safe_name]["hosts"].append(hostname)
-            if safe_name not in inventory["all"].setdefault("children", []):
-                inventory["all"]["children"].append(safe_name)
+        # Tags and VM keys share a namespace. Never add a host to another VM's group.
+        groups = {safe_group_name(name) for name in (key, *vm["tags"])}
+        for group in sorted(groups):
+            if group in {"", "_meta", "all", "ungrouped", "all_vms", "k3s_cluster"}:
+                raise ValueError(f"{key}: reserved inventory group {group!r}")
+            if group in vm_groups and vm_groups[group] != key:
+                raise ValueError(f"{key}: group {group!r} belongs to VM {vm_groups[group]!r}")
+            if group not in inventory:
+                inventory[group] = {"hosts": []}
+                inventory["all"]["children"].append(group)
+            inventory[group]["hosts"].append(hostname)
 
     return inventory
 
@@ -97,7 +98,11 @@ def main():
         print(json.dumps({}))
         return
 
-    print(json.dumps(build_inventory(terraform_output()), indent=2, sort_keys=True))
+    try:
+        inventory = build_inventory(terraform_output())
+    except ValueError as error:
+        sys.exit(f"Invalid Terraform inventory: {error}")
+    print(json.dumps(inventory, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

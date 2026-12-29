@@ -1,0 +1,20 @@
+---
+http:
+  routers:
+    wazuh:
+      rule: "Host(`{{ wazuh_dashboard_hostname }}`)"
+      entryPoints: [websecure]
+      tls:
+        certResolver: cloudflare
+      service: wazuh
+  services:
+    wazuh:
+      loadBalancer:
+        serversTransport: wazuh
+        servers:
+          - url: "https://{{ hostvars[inventory_hostname].private_ip }}:443"
+  serversTransports:
+    wazuh:
+      rootCAs:
+        - |
+          {{ wazuh_dashboard_ca.content | b64decode | trim | indent(10) }}

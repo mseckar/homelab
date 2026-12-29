@@ -1,0 +1,98 @@
+---
+- name: Check the Wazuh all-in-one inventory and first-install settings
+  hosts: wazuh:aio
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require one Wazuh VM and distinct DNS names for agents and the optional dashboard
+      vars:
+        fqdn: '^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
+      ansible.builtin.assert:
+        that:
+          - groups.get('aio', []) | length == 1
+          - groups.aio == groups.get('wazuh', [])
+          - wazuh_agent_hostname is match(fqdn)
+          - not wazuh_dashboard_hostname or wazuh_dashboard_hostname is match(fqdn)
+          - wazuh_agent_hostname != wazuh_dashboard_hostname
+          - not wazuh_dashboard_hostname or groups.get('polaris', []) | length == 1
+        fail_msg: Tag only the wazuh VM with aio. Check the DNS names and optional Polaris route in docs/wazuh.md.
+
+    - name: Require distinct admin and manager API passwords before installation
+      ansible.builtin.assert:
+        that:
+          - wazuh_credentials_overrides.WAZUH_INDEXER_ADMIN_PASSWORD | length > 0
+          - wazuh_credentials_overrides.WAZUH_MANAGER_API_PASSWORD | length > 0
+          - wazuh_credentials_overrides.WAZUH_INDEXER_ADMIN_PASSWORD != wazuh_credentials_overrides.WAZUH_MANAGER_API_PASSWORD
+      no_log: true
+
+- name: Install Wazuh with the official all-in-one playbook
+  ansible.builtin.import_playbook: ../.galaxy/roles/wazuh-ansible/wazuh-aio.yml
+
+- name: Verify the Wazuh credentials and agent listener
+  hosts: aio
+  gather_facts: false
+  become: true
+  tasks:
+    # Upstream authenticates with the published passwords, which can differ from overrides on reruns.
+    - name: Check the installed passwords against the requested values
+      ansible.builtin.set_fact:
+        wazuh_passwords_match: "{{ wazuh_credentials | combine(wazuh_credentials_overrides) == wazuh_credentials }}"
+      no_log: true
+
+    - name: Stop if the installed credentials differ from the requested passwords
+      ansible.builtin.assert:
+        that: wazuh_passwords_match
+        fail_msg: Wazuh kept different passwords. Follow the password rotation steps in docs/wazuh.md.
+
+    - name: Verify the live Wazuh 5 agent listener with the manager CA and enrollment hostname
+      ansible.builtin.uri:
+        url: "https://{{ wazuh_agent_hostname }}:1517/wazuh-manager/cacerts"
+        ca_path: /etc/wazuh-manager/certs/root-ca.pem
+        use_proxy: false
+        use_netrc: false
+        follow_redirects: none
+
+    - name: Allow Wazuh 5 agent enrollment and traffic
+      ansible.builtin.include_role:
+        name: firewall
+      vars:
+        firewall_ports: ["1517/tcp"]
+
+    - name: Publish the dashboard through Polaris
+      when: wazuh_dashboard_hostname | length > 0
+      vars:
+        polaris_host: "{{ groups.polaris | first }}"
+      block:
+        - name: Allow Polaris to reach the HTTPS dashboard
+          ansible.posix.firewalld:
+            rich_rule: 'rule family="ipv4" source address="{{ hostvars[polaris_host].ansible_host }}" port port="443" protocol="tcp" accept'
+            permanent: true
+            immediate: true
+            state: enabled
+          when: ansible_facts.services.get('firewalld.service', {}).get('state') == 'running'
+
+        - name: Read the public dashboard CA certificate
+          ansible.builtin.slurp:
+            src: /etc/wazuh-dashboard/export/ca.pem
+          register: wazuh_dashboard_ca
+
+        - name: Install the dashboard route in the watched Traefik directory
+          ansible.builtin.template:
+            src: wazuh-dashboard.yml.j2
+            dest: "{{ hostvars[polaris_host].polaris_base_dir }}/config/traefik/dynamic/wazuh.yml"
+            owner: root
+            group: root
+            mode: "0600"
+          delegate_to: "{{ polaris_host }}"
+
+        - name: Wait for the trusted dashboard login page through Traefik
+          ansible.builtin.uri:
+            url: "https://{{ wazuh_dashboard_hostname }}/app/login"
+            use_proxy: false
+            use_netrc: false
+            follow_redirects: none
+            timeout: 10
+          register: wazuh_dashboard_login
+          until: wazuh_dashboard_login.status | default(-1) == 200
+          retries: 36
+          delay: 5

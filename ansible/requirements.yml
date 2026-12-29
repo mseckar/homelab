@@ -1,0 +1,10 @@
+---
+# Clone the Wazuh AIO project separately into .galaxy/roles/ (see docs/wazuh.md).
+collections:
+  - name: ansible.posix
+  # Wazuh's shared summary.yml references Windows modules even on Linux.
+  - name: ansible.windows
+  - name: community.general
+  - name: https://github.com/k3s-io/k3s-ansible.git
+    type: git
+    version: 1.2.0

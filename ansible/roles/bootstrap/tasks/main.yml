@@ -1,0 +1,82 @@
+---
+- name: Ensure Python 3 is installed
+  ansible.builtin.raw: test -x /usr/bin/python3 || (dnf -y install python3)
+  changed_when: false
+
+- name: Gather facts
+  ansible.builtin.setup:
+
+- name: Assert RedHat-family host
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == "RedHat"
+    fail_msg: "This bootstrap playbook currently supports Fedora/CentOS/RHEL-family
+      hosts only."
+
+- name: Refresh package metadata and apply upgrades
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest # noqa package-latest
+    update_cache: true
+  when: bootstrap_upgrade_packages
+
+- name: Install baseline packages
+  ansible.builtin.dnf:
+    name: "{{ bootstrap_base_packages }}"
+    state: present
+
+- name: Discover application disks by their Proxmox serial
+  ansible.builtin.command:
+    argv:
+      - lsblk
+      - --json
+      - --bytes
+      - --paths
+      - --output
+      - NAME,TYPE,SIZE,SERIAL,RO,FSTYPE,UUID,PTTYPE,MOUNTPOINTS
+  register: bootstrap_disks
+  changed_when: false
+  check_mode: false
+
+- name: Prepare the optional application disk
+  ansible.builtin.include_tasks: app-disk.yml
+  vars:
+    app_disks: >-
+      {{ (bootstrap_disks.stdout | from_json).blockdevices
+         | selectattr('serial', 'equalto', 'appdata') | list }}
+    app_device: "{{ app_disks | first }}"
+    app_mount: "/srv/{{ proxmox_vm_key }}"
+  when: app_disks | length > 0
+
+- name: Configure the Ansible automation account
+  ansible.builtin.import_tasks: account.yml
+
+- name: Check current timezone when requested
+  ansible.builtin.command:
+    cmd: timedatectl show --property=Timezone --value
+  register: bootstrap_current_timezone
+  changed_when: false
+  when: bootstrap_timezone | length > 0
+
+- name: Set timezone when requested
+  ansible.builtin.command:
+    cmd: timedatectl set-timezone {{ bootstrap_timezone | quote }}
+  when:
+    - bootstrap_timezone | length > 0
+    - bootstrap_current_timezone.stdout != bootstrap_timezone
+  changed_when: true
+
+- name: Check whether a reboot is required
+  ansible.builtin.command:
+    cmd: needs-restarting -r
+  register: bootstrap_reboot_check
+  changed_when: false
+  failed_when: false
+
+- name: Reboot after package updates when required
+  ansible.builtin.reboot:
+    msg: "Reboot triggered by bootstrap-redhat.yml after system updates"
+    reboot_timeout: 1800
+  when:
+    - bootstrap_reboot_if_needed
+    - bootstrap_reboot_check.rc == 1
