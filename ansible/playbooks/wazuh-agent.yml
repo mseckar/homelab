@@ -1,0 +1,63 @@
+---
+- name: Deploy Wazuh agents to the agents group
+  ansible.builtin.import_playbook: ../.galaxy/roles/wazuh-ansible/wazuh-agent.yml
+
+- name: Connect the Wazuh Docker listener to rootful Podman
+  hosts: agents:&podman
+  become: true
+  gather_facts: false
+  tags: [wazuh_podman]
+  tasks:
+    - name: Enable the local Podman API
+      ansible.builtin.systemd_service:
+        name: podman.socket
+        enabled: true
+        state: started
+      notify: Restart Wazuh agent
+
+    - name: Install Python prerequisites for Ansible's pip module
+      ansible.builtin.dnf:
+        name: [python3-packaging, python3-pip]
+        state: present
+
+    - name: Install the Docker SDK in an isolated Python environment
+      ansible.builtin.pip:
+        name: docker==7.1.0
+        virtualenv: /opt/wazuh-docker-venv
+        virtualenv_command: /usr/bin/python3 -m venv
+      notify: Restart Wazuh agent
+
+    # Agent upgrades can restore the packaged interpreter.
+    - name: Run the Docker listener with the isolated Python interpreter
+      ansible.builtin.lineinfile:
+        path: /var/ossec/wodles/docker/DockerListener
+        regexp: '^#!'
+        line: '#!/opt/wazuh-docker-venv/bin/python3'
+        insertbefore: BOF
+      notify: Restart Wazuh agent
+
+    - name: Create the Wazuh agent systemd drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/wazuh-agent.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Point the Wazuh agent at the local Podman socket
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/wazuh-agent.service.d/podman.conf
+        mode: "0644"
+        content: |
+          [Unit]
+          Wants=podman.socket
+          After=podman.socket
+
+          [Service]
+          Environment=DOCKER_HOST=unix:///run/podman/podman.sock
+      notify: Restart Wazuh agent
+
+  handlers:
+    - name: Restart Wazuh agent
+      ansible.builtin.systemd_service:
+        name: wazuh-agent
+        daemon_reload: true
+        state: restarted

@@ -1,0 +1,114 @@
+---
+- name: Require a single writable whole application disk
+  ansible.builtin.assert:
+    that:
+      - app_disks | length == 1
+      - proxmox_vm_key is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+      - app_device.type == 'disk'
+      - app_device.size | int > 0
+      - not app_device.ro | bool
+      - not app_device.pttype
+      - not app_device.children | default([])
+      - app_device.fstype in [none, 'xfs', 'ext4']
+      - (app_device.mountpoints | reject('none') | list) in [[], [app_mount]]
+    fail_msg: Inspect the appdata disk with lsblk before continuing. Expected one unpartitioned disk, blank or formatted as XFS or ext4.
+
+- name: Check the target without following symlinks
+  ansible.builtin.stat:
+    path: "{{ app_mount }}"
+  register: app_target
+
+- name: Identify the device mounted at the exact target
+  ansible.builtin.command:
+    argv: [findmnt, --noheadings, --output, SOURCE, --mountpoint, "{{ app_mount }}"]
+  register: app_current
+  changed_when: false
+  check_mode: false
+  failed_when: app_current.rc not in [0, 1]
+
+- name: Refuse symlinks, non-directories and unrelated mounts
+  ansible.builtin.assert:
+    that:
+      - not app_target.stat.exists or app_target.stat.isdir
+      - app_current.rc == 1 or app_current.stdout == app_device.name
+
+- name: Refuse to hide files already on the OS disk
+  ansible.builtin.command:
+    argv: [find, "{{ app_mount }}", -mindepth, '1', -maxdepth, '1', -printf, occupied, -quit]
+  register: app_contents
+  changed_when: false
+  check_mode: false
+  failed_when: app_contents.rc != 0 or app_contents.stdout != ''
+  when: app_current.rc == 1 and app_target.stat.exists
+
+- name: Refuse to replace a different disk in fstab
+  ansible.builtin.command:
+    argv: [findmnt, --fstab, --noheadings, --output, SOURCE, --mountpoint, "{{ app_mount }}"]
+  register: app_fstab
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    app_fstab.rc not in [0, 1] or
+    (app_fstab.rc == 0 and app_fstab.stdout != 'UUID=' ~ app_device.uuid)
+
+- name: Initialize only an unused, zero-filled disk
+  when: app_device.fstype is none
+  block:
+    - name: Require an unmounted disk without a filesystem identity
+      ansible.builtin.assert:
+        that:
+          - app_current.rc == 1
+          - app_fstab.rc == 1
+          - not app_device.uuid
+
+    - name: Install XFS and comparison tools
+      ansible.builtin.dnf:
+        name: [xfsprogs, diffutils]
+        state: present
+
+    # Missing signatures alone do not rule out data in an unrecognized format.
+    - name: Require every byte to be zero before creating a filesystem
+      ansible.builtin.command:
+        argv: [cmp, --silent, "--bytes={{ app_device.size }}", "{{ app_device.name }}", /dev/zero]
+      changed_when: false
+
+    # Keep mkfs.xfs's own overwrite checks. community.general.filesystem invokes it with -f.
+    - name: Create XFS on the verified empty disk
+      ansible.builtin.command:
+        argv: [mkfs.xfs, "{{ app_device.name }}"]
+      changed_when: true
+
+- name: Mount the application filesystem by its detected UUID
+  when: app_device.fstype is not none or not ansible_check_mode
+  vars:
+    app_uuid_source: "{{ app_probe.stdout_lines | select('match', '^UUID=[a-f0-9-]+$') | first }}"
+  block:
+    - name: Read the filesystem identity directly from disk
+      ansible.builtin.command:
+        argv: [blkid, -p, -o, export, "{{ app_device.name }}"]
+      register: app_probe
+      changed_when: false
+      check_mode: false
+
+    - name: Verify the expected filesystem and a unique UUID
+      ansible.builtin.command:
+        argv: [blkid, -c, /dev/null, -t, "{{ app_uuid_source }}", -o, device]
+      register: app_uuid_devices
+      changed_when: false
+      check_mode: false
+      failed_when: >-
+        app_uuid_devices.rc != 0 or app_uuid_devices.stdout != app_device.name or
+        ('TYPE=' ~ (app_device.fstype or 'xfs')) not in app_probe.stdout_lines
+
+    - name: Mount the disk persistently at the VM's application directory
+      ansible.posix.mount:
+        path: "{{ app_mount }}"
+        src: "{{ app_uuid_source }}"
+        fstype: "{{ app_device.fstype or 'xfs' }}"
+        state: "{{ 'present' if app_current.rc == 0 else 'mounted' }}"
+      register: app_mount_result
+
+    - name: Refresh systemd mount units after updating fstab
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: app_mount_result.changed

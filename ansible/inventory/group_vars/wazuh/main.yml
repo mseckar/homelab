@@ -1,3 +1,8 @@
 ---
-wazuh_node_name: "node-1"
-wazuh_cluster_name: "wazuh"
+private_ip: "{{ ansible_host }}"
+
+# Keep the upstream password files across runs and cache cleanups.
+wazuh_credentials_path: >-
+  {{ lookup('ansible.builtin.env', 'XDG_STATE_HOME') or (lookup('ansible.builtin.env', 'HOME') ~ '/.local/state') }}/homelab/wazuh/deployment-credentials
+wazuh_manager_ips:
+  - "{{ wazuh_agent_hostname }}"

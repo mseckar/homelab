@@ -1,5 +1,6 @@
 ---
-polaris_base_dir: /opt/polaris
+polaris_base_dir: /srv/polaris
+polaris_bin_path: /usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 polaris_vaultwarden_smtp_port: 587
 polaris_vaultwarden_smtp_security: starttls

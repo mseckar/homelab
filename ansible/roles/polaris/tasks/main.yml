@@ -1,4 +1,21 @@
 ---
+- name: Require the Terraform DNS configuration and controller secret
+  vars:
+    octet: '(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+    tsig_secret: "{{ lookup('ansible.builtin.env', 'TF_VAR_key_secret') }}"
+  ansible.builtin.assert:
+    that:
+      - polaris_terraform_dns is mapping
+      - polaris_terraform_dns.zone is match('^([A-Za-z0-9-]+[.])+[A-Za-z][A-Za-z0-9-]*[.]?$')
+      - not (polaris_terraform_dns.zone | lower is search('[.]arpa[.]?$'))
+      - polaris_terraform_dns.reverse_zone is match('^(' ~ octet ~ '[.]){1,3}in-addr[.]arpa[.]?$')
+      - polaris_terraform_dns.key_name is match('^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*[.]?$')
+      - polaris_terraform_dns.controller_ip is match('^(' ~ octet ~ '[.]){3}' ~ octet ~ '$')
+      - tsig_secret is match('^[A-Za-z0-9+/]+={0,2}$') and tsig_secret | length % 4 == 0
+    fail_msg: Configure polaris_terraform_dns and supply TF_VAR_key_secret as described in docs/terraform.md.
+  when: polaris_terraform_dns is defined or 'polaris_dns' in ansible_run_tags
+  tags: [polaris_dns]
+
 - name: Validate Polaris prerequisites
   ansible.builtin.import_tasks: validate.yml
 
@@ -32,6 +49,8 @@
     - data/authentik-db
     - data/technitium
     - data/vaultwarden
+    - data/litellm-db
+    - data/litellm/chatgpt
     - config/technitium
     - config/traefik/dynamic
     - config/vaultwarden-backup
@@ -119,3 +138,8 @@
   ansible.builtin.assert:
     that: missing | length == 0
     fail_msg: "Polaris containers missing or stopped: {{ missing | join(', ') }}. Check sudo podman ps -a."
+
+- name: Prepare Technitium for Terraform DNS updates
+  ansible.builtin.import_tasks: technitium.yml
+  when: polaris_terraform_dns is defined or 'polaris_dns' in ansible_run_tags
+  tags: [polaris_dns]

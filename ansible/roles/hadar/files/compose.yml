@@ -1,7 +1,7 @@
 name: hadar
 services:
   home-assistant:
-    image: ghcr.io/home-assistant/home-assistant:2026.12.0
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
     container_name: home-assistant
     restart: unless-stopped
     network_mode: host

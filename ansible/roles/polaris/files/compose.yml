@@ -199,6 +199,54 @@ services:
     networks:
       - vaultwarden
 
+  litellm:
+    image: docker.litellm.ai/berriai/litellm:1.114.2
+    container_name: litellm
+    environment:
+      CHATGPT_TOKEN_DIR: /tokens/chatgpt
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?LiteLLM master key required}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?LiteLLM salt key required}
+      DATABASE_URL: postgresql://litellm:${LITELLM_POSTGRES_PASSWORD}@litellm-db:5432/litellm
+      STORE_MODEL_IN_DB: "True"
+      PROXY_BASE_URL: "https://${LITELLM_HOSTNAME:?LiteLLM hostname required}"
+      GENERIC_CLIENT_ID: "${LITELLM_GENERIC_CLIENT_ID}"
+      GENERIC_CLIENT_SECRET: "${LITELLM_GENERIC_CLIENT_SECRET}"
+      GENERIC_AUTHORIZATION_ENDPOINT: "${LITELLM_GENERIC_AUTHORIZATION_ENDPOINT}"
+      GENERIC_TOKEN_ENDPOINT: "${LITELLM_GENERIC_TOKEN_ENDPOINT}"
+      GENERIC_USERINFO_ENDPOINT: "${LITELLM_GENERIC_USERINFO_ENDPOINT}"
+      GENERIC_SCOPE: "openid profile email"
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.litellm.rule: "Host(`${LITELLM_HOSTNAME:?LiteLLM hostname required}`)"
+      traefik.http.routers.litellm.entrypoints: websecure
+      traefik.http.services.litellm.loadbalancer.server.port: "4000"
+    depends_on:
+      litellm-db:
+        condition: service_healthy
+    volumes:
+      - ./data/litellm/chatgpt:/tokens/chatgpt:Z,U
+    networks:
+      - proxy
+      - litellm
+
+  litellm-db:
+    image: docker.io/library/postgres:16-alpine
+    container_name: litellm-db
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${LITELLM_POSTGRES_PASSWORD:?LiteLLM Postgres hostname required}
+      POSTGRES_DB: litellm
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - ./data/litellm-db:/var/lib/postgresql/data:Z
+    networks:
+      - litellm
+
+
 # Isolate the application bridges from each other while allowing outbound
 # connections for DNS, ACME, identity providers, mail and remote backups.
 networks:
@@ -209,4 +257,6 @@ networks:
   vaultwarden:
     driver_opts: *isolated
   authentik:
+    driver_opts: *isolated
+  litellm:
     driver_opts: *isolated
