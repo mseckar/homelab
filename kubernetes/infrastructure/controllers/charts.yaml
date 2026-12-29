@@ -1,0 +1,50 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kepler-system
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cert-manager
+  namespace: kube-system
+spec:
+  repo: https://charts.jetstack.io
+  chart: cert-manager
+  version: "v1.21.3"
+  targetNamespace: kepler-system
+  failurePolicy: abort
+  valuesContent: |
+    crds:
+      enabled: true
+    extraArgs:
+      - --dns01-recursive-nameservers-only
+      - --dns01-recursive-nameservers=1.1.1.1:53,1.0.0.1:53
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: external-secrets
+  namespace: kube-system
+spec:
+  repo: https://charts.external-secrets.io
+  chart: external-secrets
+  version: "2.15.0"
+  targetNamespace: kepler-system
+  failurePolicy: abort
+  valuesContent: |
+    scopedRBAC: true
+    podLabels:
+      kepler.homelab/vaultwarden-client: "true"
+    processClusterStore: false
+    processClusterExternalSecret: false
+    processClusterGenerator: false
+    processClusterPushSecret: false
+    processPushSecret: false
+    crds:
+      createClusterSecretStore: false
+      createClusterExternalSecret: false
+      createClusterGenerator: false
+      createClusterPushSecret: false
+      createPushSecret: false
