@@ -11,7 +11,7 @@ Each server has one private YAML file. In the example zone, `polaris.yaml` defin
 ```mermaid
 flowchart LR
     accTitle: Homelab infrastructure
-    accDescr: Terraform provisions Proxmox guests and manages records in Technitium. Ansible configures six guest roles. Operators apply Kepler manifests with kubectl.
+    accDescr: Terraform provisions Proxmox guests and manages records in Technitium. Ansible configures six guest roles. Flux manages itself on Kepler. Operators apply certificates and secrets with kubectl.
     files["Server YAML"] --> vms["Terraform<br/>Proxmox"]
     files --> dns["Terraform<br/>DNS"]
     vms -->|VMs and IPs| ans["Ansible"]
@@ -21,7 +21,7 @@ flowchart LR
         game["<b>Satisfactory</b><br/>Dedicated game server"]
         runner["<b>GitHub runner</b><br/>Actions · Rootless Podman"]
         wazuh["<b>Wazuh</b><br/>Indexer · Manager · Dashboard"]
-        kepler["<b>Kepler</b><br/>K3s · Traefik<br/>cert-manager · External Secrets"]
+        kepler["<b>Kepler</b><br/>K3s · Traefik · Flux<br/>cert-manager · External Secrets"]
     end
     dns -->|A · PTR · CNAME| polaris
     ans --> polaris & hadar & game & runner & wazuh & kepler
@@ -39,6 +39,7 @@ flowchart LR
 | --- | --- | --- |
 | VM resources, IPs, DNS names | [`terraform/servers/`](terraform/servers/) | [Two Terraform roots](docs/terraform.md) with separate state |
 | Guest OS, Podman Compose and systemd | [Group variables](ansible/inventory/group_vars/), [roles](ansible/roles/) | [Ansible playbooks](ansible/playbooks/) using [VM IPs from Terraform](ansible/inventory/terraform.py) |
+| Kepler Flux bootstrap | [Kepler sync root](kubernetes/clusters/kepler/) | [Bootstrap with kubectl](docs/kepler.md#bootstrap-flux), then Flux syncs itself from `main` |
 | Kepler certificates and secrets | [Kubernetes manifests](kubernetes/) | [Apply with kubectl](docs/kepler.md#install-the-controllers) |
 
 ## Day 0
@@ -214,7 +215,7 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 | [Hadar](docs/hadar.md) | Enable the VM. Set `hadar_matter_enabled: false` until Home Assistant onboarding finishes. |
 | [GitHub runner](ansible/playbooks/github-runner.yml) | Set the [GitHub URL and registration token](ansible/inventory/group_vars/github_runner/secrets.example.yml). Use `--limit github_runner`. |
 | [Wazuh](docs/wazuh.md) | Tag `wazuh` with `aio`. Install the upstream playbook, deploy the manager, then [install agents](docs/wazuh.md#deploy-agents) on guests tagged `agents`. |
-| [Kepler](docs/kepler.md) | Tag `kepler` with `server`. Install K3s and the [controllers](docs/kepler.md#install-the-controllers), then [connect Vaultwarden and configure DNS-01](docs/kepler.md#connect-vaultwarden-and-issue-lan-certificates). |
+| [Kepler](docs/kepler.md) | Tag `kepler` with `server`. Install K3s and [bootstrap Flux](docs/kepler.md#bootstrap-flux). [Vaultwarden and DNS-01](docs/kepler.md#install-the-controllers) are separate. |
 
 ### Make a change
 
