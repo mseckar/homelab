@@ -1,0 +1,28 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: podinfo
+  namespace: kube-system
+spec:
+  repo: https://stefanprodan.github.io/podinfo
+  chart: podinfo
+  version: "7.1.0"
+  targetNamespace: podinfo
+  failurePolicy: abort
+  valuesContent: |
+    ingress:
+      enabled: true
+      className: traefik
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-staging
+        traefik.ingress.kubernetes.io/router.entrypoints: websecure
+        traefik.ingress.kubernetes.io/router.tls: "true"
+      hosts:
+        - host: "podinfo.${DOMAIN}"
+          paths:
+            - path: /
+              pathType: Prefix
+      tls:
+        - secretName: podinfo-tls
+          hosts:
+            - "podinfo.${DOMAIN}"

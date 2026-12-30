@@ -13,12 +13,37 @@
       run_once: true
       tags: always
 
-- name: Prepare Kepler local persistent storage
+- name: Prepare Kepler networking and local persistent storage
   hosts: kepler
   become: true
   gather_facts: false
   any_errors_fatal: true
   tasks:
+    - name: Check for an existing K3s datastore
+      ansible.builtin.stat:
+        path: /var/lib/rancher/k3s/server/db
+      register: kepler_datastore
+
+    - name: Check for the bundled Flannel configuration
+      ansible.builtin.stat:
+        path: /var/lib/rancher/k3s/agent/etc/cni/net.d/10-flannel.conflist
+      register: kepler_flannel
+
+    - name: Read the previous Cilium bootstrap settings on reruns
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/manifests/cilium.yaml
+      register: kepler_cilium_manifest
+      when: kepler_datastore.stat.exists and not kepler_flannel.stat.exists
+
+    - name: Refuse to replace Flannel or kube-proxy in place
+      ansible.builtin.assert:
+        that:
+          - not kepler_flannel.stat.exists
+          - not kepler_datastore.stat.exists or (previous_chart.spec.valuesContent | from_yaml).kubeProxyReplacement is true
+        fail_msg: Use a fresh Kepler VM. See Recovery in docs/kepler.md.
+      vars:
+        previous_chart: "{{ kepler_cilium_manifest.content | b64decode | from_yaml_all | first }}"
+
     - name: Require a writable mount at the application directory
       ansible.builtin.command:
         argv: [findmnt, --noheadings, --raw, --output, SOURCE, --options, rw, --mountpoint, "{{ kepler_app_mount }}"]

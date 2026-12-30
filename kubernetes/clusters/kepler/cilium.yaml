@@ -1,0 +1,65 @@
+---
+# Ansible stages this outside Flux. The Helm install job needs host networking.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cilium
+  namespace: kube-system
+spec:
+  bootstrap: true
+  repo: https://helm.cilium.io
+  chart: cilium
+  version: "1.20.6"
+  targetNamespace: kube-system
+  failurePolicy: abort
+  valuesContent: |
+    kubeProxyReplacement: true
+    # Kepler's only node runs the API server. ClusterIP routing needs Cilium first.
+    k8sServiceHost: "127.0.0.1"
+    k8sServicePort: "6443"
+    ipam:
+      mode: kubernetes
+    k8s:
+      requireIPv4PodCIDR: true
+    operator:
+      replicas: 1
+    hubble:
+      enabled: true
+      tls:
+        auto:
+          method: cronJob
+      relay:
+        enabled: true
+      ui:
+        enabled: true
+---
+# Only administrators using kubectl port-forward need access to the UI.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-hubble-ui
+  namespace: kube-system
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: hubble-ui
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-hubble-relay
+  namespace: kube-system
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: hubble-relay
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              k8s-app: hubble-ui
+      ports:
+        - protocol: TCP
+          port: grpc

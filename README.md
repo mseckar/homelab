@@ -11,7 +11,7 @@ Each server has one private YAML file. In the example zone, `polaris.yaml` defin
 ```mermaid
 flowchart LR
     accTitle: Homelab infrastructure
-    accDescr: Terraform provisions Proxmox guests and manages records in Technitium. Ansible configures six guest roles. Flux manages Kepler controllers, secrets and certificate issuers.
+    accDescr: Terraform provisions Proxmox guests and manages records in Technitium. Ansible configures six guest roles. Flux manages Kepler controllers, secrets, certificate issuers and apps.
     files["Server YAML"] --> vms["Terraform<br/>Proxmox"]
     files --> dns["Terraform<br/>DNS"]
     vms -->|VMs and IPs| ans["Ansible"]
@@ -21,7 +21,7 @@ flowchart LR
         game["<b>Satisfactory</b><br/>Dedicated game server"]
         runner["<b>GitHub runner</b><br/>Actions · Rootless Podman"]
         wazuh["<b>Wazuh</b><br/>Indexer · Manager · Dashboard"]
-        kepler["<b>Kepler</b><br/>K3s · Traefik · Flux<br/>cert-manager · External Secrets"]
+        kepler["<b>Kepler</b><br/>K3s · Cilium · Hubble<br/>Traefik · Flux · cert-manager · External Secrets"]
     end
     dns -->|A · PTR · CNAME| polaris
     ans --> polaris & hadar & game & runner & wazuh & kepler
@@ -215,7 +215,7 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 | [Hadar](docs/hadar.md) | Enable the VM. Set `hadar_matter_enabled: false` until Home Assistant onboarding finishes. |
 | [GitHub runner](ansible/playbooks/github-runner.yml) | Set the [GitHub URL and registration token](ansible/inventory/group_vars/github_runner/secrets.example.yml). Use `--limit github_runner`. |
 | [Wazuh](docs/wazuh.md) | Tag `wazuh` with `aio`. Install the upstream playbook, deploy the manager, then [install agents](docs/wazuh.md#deploy-agents) on guests tagged `agents`. |
-| [Kepler](docs/kepler.md) | Tag `kepler` with `server`. Install K3s and [bootstrap Flux](docs/kepler.md#bootstrap-flux). Supply the [Vaultwarden credentials](docs/kepler.md#bootstrap-credentials) once. |
+| [Kepler](docs/kepler.md) | Tag `kepler` with `server`. [Install K3s with Cilium](docs/kepler.md#start-k3s), [verify networking](docs/kepler.md#verify-cilium-and-hubble), then [bootstrap Flux](docs/kepler.md#bootstrap-flux). Supply the [Vaultwarden credentials](docs/kepler.md#bootstrap-credentials) once. |
 
 ### Make a change
 
@@ -229,6 +229,7 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 | Update a service | `ansible/` | Edit group variables or review a [Renovate](renovate.json) image update. Rerun its playbook with `--limit`. |
 | Repair DNS permissions | `ansible/` | `ansible-playbook playbooks/polaris.yml --limit polaris --tags polaris_dns` |
 | Patch a guest | `ansible/` | `ansible-playbook playbooks/system-update.yml --limit polaris` can reboot the VM. |
+| Deploy a Kepler app | [Manifest, Helm and operator examples](kubernetes/examples/) | [Copy an example into `kubernetes/apps/`, configure LAN DNS for web apps and verify deployment](kubernetes/apps/README.md). |
 | Update Kepler controllers | `kubernetes/` | Review the [chart versions](kubernetes/infrastructure/controllers/charts.yaml), merge to `main` and [verify](docs/kepler.md#install-the-controllers). |
 
 > [!IMPORTANT]
