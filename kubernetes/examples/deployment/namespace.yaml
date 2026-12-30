@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: example-app
+  annotations:
+    # Keep unrelated resources and data safe when removing the app from Flux.
+    kustomize.toolkit.fluxcd.io/prune: disabled

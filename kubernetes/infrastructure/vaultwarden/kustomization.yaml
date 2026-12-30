@@ -4,3 +4,4 @@ resources:
   - vaultwarden-bridge.yaml
   - external-secrets.yaml
   - issuers.yaml
+  - apps.yaml
