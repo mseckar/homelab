@@ -21,7 +21,7 @@ spec:
   chart: oci://ghcr.io/berriai/litellm/chart/litellm
   version: "1.114.2"
   targetNamespace: litellm
-  failurePolicy: abort
+  failurePolicy: retry
   timeout: 15m
   valuesContent: |
     fullnameOverride: litellm
