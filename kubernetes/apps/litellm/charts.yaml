@@ -1,0 +1,155 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: chatgpt
+  namespace: litellm
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: litellm
+  namespace: kube-system
+spec:
+  chart: oci://ghcr.io/berriai/litellm/chart/litellm
+  version: "1.114.2"
+  targetNamespace: litellm
+  failurePolicy: abort
+  timeout: 15m
+  valuesContent: |
+    fullnameOverride: litellm
+    # Update this digest with the chart appVersion.
+    image:
+      digest: sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3
+    monolith:
+      enabled: true
+    serviceAccounts:
+      gateway:
+        automount: false
+    masterKey:
+      secretName: litellm-runtime
+    database:
+      writer:
+        host: litellm-db
+        dbname: litellm
+        passwordSecret:
+          name: litellm-runtime
+    migrationJob:
+      activeDeadlineSeconds: 780
+      podSecurityContext: &podSecurity
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext: &security
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+      # Flux submits the database and chart together. Wait before the Helm hook runs Prisma.
+      extraInitContainers:
+        - name: wait-for-postgres
+          image: docker.io/library/postgres:16.16-alpine3.24@sha256:42914b05f8e415ea80eb523e0e969468b03c9275dbe9de3fe7d465d2b0f3b7c9
+          command: [sh, -ec, "until pg_isready -h litellm-db -U litellm -d litellm; do sleep 5; done"]
+          securityContext:
+            <<: *security
+            runAsUser: 70
+    gateway:
+      # One writer for the ChatGPT device session, including during upgrades.
+      replicaCount: 1
+      hpa:
+        enabled: false
+      strategy:
+        type: Recreate
+      podSecurityContext:
+        <<: *podSecurity
+        fsGroup: 65532
+      securityContext: *security
+      resources:
+        requests:
+          cpu: 250m
+          memory: 1Gi
+      startupProbe:
+        httpGet:
+          path: /health/liveliness
+          port: http
+        periodSeconds: 5
+        timeoutSeconds: 3
+        failureThreshold: 60
+      config:
+        proxy_config:
+          general_settings:
+            store_model_in_db: true
+            tracing:
+              store:
+                type: lens
+      extraEnv:
+        - name: PROXY_BASE_URL
+          value: "https://llm.${DOMAIN}"
+        - name: LITELLM_SALT_KEY
+          valueFrom:
+            secretKeyRef: {name: litellm-runtime, key: salt-key}
+        - name: CHATGPT_TOKEN_DIR
+          value: /tokens/chatgpt
+        - name: GENERIC_CLIENT_ID
+          valueFrom:
+            secretKeyRef: {name: litellm-runtime, key: client-id}
+        - name: GENERIC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef: {name: litellm-runtime, key: client-secret}
+        - name: GENERIC_SCOPE
+          value: openid profile email
+        - name: GENERIC_AUTHORIZATION_ENDPOINT
+          value: "https://auth.${DOMAIN}/application/o/authorize/"
+        - name: GENERIC_TOKEN_ENDPOINT
+          value: "https://auth.${DOMAIN}/application/o/token/"
+        - name: GENERIC_USERINFO_ENDPOINT
+          value: "https://auth.${DOMAIN}/application/o/userinfo/"
+      volumes:
+        - name: chatgpt
+          persistentVolumeClaim:
+            claimName: chatgpt
+      volumeMounts:
+        - name: chatgpt
+          mountPath: /tokens/chatgpt
+    lens:
+      enabled: true
+      url: http://lens:4318
+      publicUrl: "https://lens.${DOMAIN}"
+      gatewaySecret:
+        name: litellm-runtime
+      serviceTokenSecret:
+        name: litellm-runtime
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: lens
+  namespace: kube-system
+spec:
+  chart: oci://ghcr.io/berriai/charts/lens
+  version: "0.13.0"
+  targetNamespace: litellm
+  failurePolicy: abort
+  timeout: 15m
+  valuesContent: |
+    publicUrl: "https://lens.${DOMAIN}"
+    adminTokenSecret:
+      name: litellm-runtime
+    gateway:
+      enabled: true
+      secretName: litellm-runtime
+    serviceTokenSecret:
+      name: litellm-runtime
+    extraEnv:
+      - name: LENS_GATEWAY_PUBLIC_URL
+        value: "https://llm.${DOMAIN}"
+    clickhouse:
+      storageClassName: local-path
+      storage: 20Gi
+    retentionDays: 14

@@ -9,7 +9,9 @@ run "records" {
     condition = (
       length(dns_a_record_set.server) == 3 &&
       length(dns_ptr_record.server) == 3 &&
-      length(dns_cname_record.alias) == 2 &&
+      length(dns_cname_record.alias) == 4 &&
+      dns_cname_record.alias["llm"].cname == "kepler.home.example.com." &&
+      dns_cname_record.alias["lens"].cname == "kepler.home.example.com." &&
       one(dns_a_record_set.server["switch"].addresses) == "192.0.2.2" &&
       one(dns_a_record_set.server["polaris"].addresses) == "192.0.2.90" &&
       dns_ptr_record.server["polaris"].name == "90" &&

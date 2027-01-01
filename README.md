@@ -16,12 +16,12 @@ flowchart LR
     files --> dns["Terraform<br/>DNS"]
     vms -->|VMs and IPs| ans["Ansible"]
     subgraph pve["Proxmox VE · Cloud-init guests"]
-        polaris["<b>Polaris</b><br/>Technitium · Traefik<br/>Authentik · Vaultwarden · LiteLLM"]
+        polaris["<b>Polaris</b><br/>Technitium · Traefik<br/>Authentik · Vaultwarden"]
         hadar["<b>Hadar</b><br/>Home Assistant · Matter Hub · OpenVPN"]
         game["<b>Satisfactory</b><br/>Dedicated game server"]
         runner["<b>GitHub runner</b><br/>Actions · Rootless Podman"]
         wazuh["<b>Wazuh</b><br/>Indexer · Manager · Dashboard"]
-        kepler["<b>Kepler</b><br/>K3s · Cilium · Hubble<br/>Traefik · Flux · cert-manager · External Secrets"]
+        kepler["<b>Kepler</b><br/>K3s · Cilium · Hubble<br/>Traefik · Flux · cert-manager · External Secrets<br/>LiteLLM · Lens"]
     end
     dns -->|A · PTR · CNAME| polaris
     ans --> polaris & hadar & game & runner & wazuh & kepler
@@ -87,7 +87,7 @@ Edit the private copies.
 | File | Settings |
 | --- | --- |
 | [`proxmox/terraform.tfvars`](terraform/proxmox/terraform.tfvars.example) | API URL, token, node, gateway and `vm_prefix`. Point `dns_servers` at the existing resolver. Add the public key for `~/.ssh/ansible` to `ssh_public_keys` with the comment `ansible`. |
-| [`servers/polaris.yaml`](terraform/servers/polaris.yaml.example) | Static IP, CPU, RAM and disk size. Set `dns.aliases` to `[dns, auth, vault, llm]`. Optional `vm.app_disk` adds a data disk in GiB. |
+| [`servers/polaris.yaml`](terraform/servers/polaris.yaml.example) | Static IP, CPU, RAM and disk size. Set `dns.aliases` to `[dns, auth, vault]`. Optional `vm.app_disk` adds a data disk in GiB. |
 | [`dns/terraform.tfvars`](terraform/dns/terraform.tfvars.example) | Polaris IP, forward zone, reverse zone and key name. Keep trailing dots. Remove `key_secret` because [file values override environment variables](https://developer.hashicorp.com/terraform/language/values/variables#assign-values-to-variables). |
 
 Approve only the Polaris VM.
@@ -120,8 +120,8 @@ cp -n inventory/group_vars/polaris/{secrets.example.yml,secrets.yml}
 cp -n roles/polaris/files/{dynamic.example.yml,dynamic.yml}
 ```
 
-1. **Routes** — In [`secrets.yml`](ansible/inventory/group_vars/polaris/secrets.example.yml), assign `dns`, `auth`, `vault` and `llm` to Technitium, Authentik, Vaultwarden and LiteLLM. Use full hostnames under a domain you control. Set [`dynamic.yml`](ansible/roles/polaris/files/dynamic.example.yml) to `http: {}` unless you need extra routes.
-2. **Credentials** — Set the ACME email, Cloudflare token (DNS Edit and Zone Read), [service passwords and hashes](docs/polaris.md#before-cutover) and [LiteLLM keys and database password](ansible/roles/polaris/files/compose.yml#L202).
+1. **Routes** — In [`secrets.yml`](ansible/inventory/group_vars/polaris/secrets.example.yml), assign `dns`, `auth` and `vault` to Technitium, Authentik and Vaultwarden. Use full hostnames under a domain you control. Set [`dynamic.yml`](ansible/roles/polaris/files/dynamic.example.yml) to `http: {}` unless you need extra routes.
+2. **Credentials** — Set the ACME email, Cloudflare token (DNS Edit and Zone Read) and [service passwords and hashes](docs/polaris.md#before-cutover).
 3. **DNS updates** — Uncomment [`polaris_terraform_dns`](docs/terraform.md#day-0-bootstrap). Match Terraform’s zones and key name. Set the controller IP. Store a random 32-byte TSIG secret outside Polaris. Export its Base64 value privately as `TF_VAR_key_secret` for both tools.
 4. **Backups** — Create an [rclone remote](https://rclone.org/commands/rclone_config/) matching the [backup settings](ansible/inventory/group_vars/polaris/main.yml). On Polaris, place its root-only config at `/srv/polaris/config/vaultwarden-backup/rclone/rclone.conf`. [Deployment requires it](ansible/roles/polaris/tasks/validate.yml).
 
@@ -150,7 +150,7 @@ zone=home.example.com
 dig @"$ip" "polaris.$zone" A +short
 dig @"$ip" -x "$ip" +short
 dig @"$ip" example.org A +tcp +short
-for app in dns auth vault llm; do
+for app in dns auth vault; do
   host="$app.$zone"
   dig @"$ip" "$host" A +short
   curl --resolve "$host:443:$ip" -sS -o /dev/null -w "$host %{http_code}\n" "https://$host/"
@@ -161,7 +161,7 @@ done
 
 - Local names resolve to Polaris. Its IP resolves back to `polaris.home.example.com`.
 - External DNS works over TCP.
-- All four HTTPS routes have trusted certificates and return the expected page or redirect.
+- All three HTTPS routes have trusted certificates and return the expected page or redirect.
 
 ## Day 1
 
@@ -210,7 +210,8 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 
 | Workload | Deployment |
 | --- | --- |
-| [Polaris](docs/polaris.md) | [Deploy and verify](docs/polaris.md#deploy-and-verify) · [LiteLLM sign-in](docs/polaris.md#litellm-chatgpt-sign-in) |
+| [Polaris](docs/polaris.md) | [Deploy and verify](docs/polaris.md#deploy-and-verify) |
+| [LiteLLM and Lens](kubernetes/apps/litellm/README.md) | Configure DNS, Authentik and Vaultwarden, then add models in LiteLLM. |
 | [Satisfactory](ansible/playbooks/satisfactory.yml) | [Provision and deploy the game server](#add-a-vm). |
 | [Hadar](docs/hadar.md) | Enable the VM. Set `hadar_matter_enabled: false` until Home Assistant onboarding finishes. |
 | [GitHub runner](ansible/playbooks/github-runner.yml) | Set the [GitHub URL and registration token](ansible/inventory/group_vars/github_runner/secrets.example.yml). Use `--limit github_runner`. |
