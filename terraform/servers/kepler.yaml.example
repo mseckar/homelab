@@ -1,8 +1,9 @@
 ip: 192.0.2.70
 vm:
   cpu: 4
-  ram: 4096
+  ram: 12288
   disk: 64
-  app_disk: 32
+  app_disk: 64
   tags: [server]
-dns: {}
+dns:
+  aliases: [llm, lens]

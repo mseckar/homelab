@@ -1,0 +1,125 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-db-init
+  namespace: litellm
+data:
+  # Run once on empty storage. Only the database pod gets the superuser password.
+  writer.sql: |
+    \getenv writer WRITER_USER
+    \getenv password WRITER_PASSWORD
+    CREATE ROLE :"writer" LOGIN PASSWORD :'password';
+    CREATE DATABASE litellm OWNER :"writer";
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-db
+  namespace: litellm
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: litellm-db
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: litellm-db
+  namespace: litellm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: litellm-db
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: litellm
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [proxy, migrations]
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: litellm-db
+  namespace: litellm
+spec:
+  serviceName: litellm-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: litellm-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: litellm-db
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:16.16-alpine3.24@sha256:42914b05f8e415ea80eb523e0e969468b03c9275dbe9de3fe7d465d2b0f3b7c9
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: litellm-runtime, key: postgres-password}
+            - name: WRITER_USER
+              valueFrom:
+                secretKeyRef: {name: litellm-runtime, key: username}
+            - name: WRITER_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: litellm-runtime, key: password}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, "127.0.0.1", -U, postgres]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: init
+          configMap:
+            name: litellm-db-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 8Gi

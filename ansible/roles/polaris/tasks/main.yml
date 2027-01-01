@@ -49,8 +49,6 @@
     - data/authentik-db
     - data/technitium
     - data/vaultwarden
-    - data/litellm-db
-    - data/litellm/chatgpt
     - config/technitium
     - config/traefik/dynamic
     - config/vaultwarden-backup
