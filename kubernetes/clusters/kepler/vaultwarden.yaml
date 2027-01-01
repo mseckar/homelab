@@ -20,6 +20,9 @@ spec:
     name: vaultwarden-bridge
     namespace: kepler-system
   - apiVersion: external-secrets.io/v1
+    kind: ClusterSecretStore
+    name: vaultwarden-apps
+  - apiVersion: external-secrets.io/v1
     kind: SecretStore
     name: vaultwarden
     namespace: kepler-system

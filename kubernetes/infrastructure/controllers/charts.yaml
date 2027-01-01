@@ -34,16 +34,21 @@ spec:
   targetNamespace: kepler-system
   failurePolicy: abort
   valuesContent: |
-    scopedRBAC: true
+    scopedRBAC: false
+    rbac:
+      # Webhook stores need no service account tokens. Keep ESO writes with admins and Flux.
+      serviceAccountTokenCreate: false
+      aggregateToEdit: false
+      aggregateToAdmin: false
     podLabels:
       kepler.homelab/vaultwarden-client: "true"
-    processClusterStore: false
+    processClusterStore: true
     processClusterExternalSecret: false
     processClusterGenerator: false
     processClusterPushSecret: false
     processPushSecret: false
     crds:
-      createClusterSecretStore: false
+      createClusterSecretStore: true
       createClusterExternalSecret: false
       createClusterGenerator: false
       createClusterPushSecret: false

@@ -39,7 +39,12 @@ before adding custom resources.
 For another image, match the container port, probes, Service and writable
 paths. Keep the Ingress rule and TLS host identical. Leave the literal
 `${DOMAIN}` in Git. Keep credentials out of manifests and substitutions.
-External Secrets currently serves only `kepler-system`.
+
+For app secrets, allow the namespace in [`vaultwarden-apps`](../infrastructure/vaultwarden/cluster-secret-store.yaml).
+Give the bridge account read access to a unique Login named `kepler-<namespace>`.
+Create an `ExternalSecret` in that namespace referencing the `ClusterSecretStore`
+with `remoteRef.key: item`. Use a template with `mergePolicy: Replace` to select
+only required fields. Reserve store and generator writes for Flux and cluster administrators.
 
 ## 2. Configure LAN DNS for a web app
 
