@@ -1,0 +1,31 @@
+# Remove this temporary file receiver from Git when enabling AFFiNE.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: affine-restore
+  namespace: affine
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: files
+      image: docker.io/pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+      command: [sleep, infinity]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - name: files
+          mountPath: /files
+  volumes:
+    - name: files
+      persistentVolumeClaim:
+        claimName: affine-files
