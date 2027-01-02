@@ -42,3 +42,8 @@ __pycache__/
 /terraform/servers/*.yaml
 /terraform/servers/*.yml
 *.tfplan
+
+
+utils/
+podman/
+docs/
