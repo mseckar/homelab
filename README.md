@@ -21,7 +21,7 @@ flowchart LR
         game["<b>Satisfactory</b><br/>Dedicated game server"]
         runner["<b>GitHub runner</b><br/>Actions · Rootless Podman"]
         wazuh["<b>Wazuh</b><br/>Indexer · Manager · Dashboard"]
-        kepler["<b>Kepler</b><br/>K3s · Cilium · Hubble<br/>Traefik · Flux · cert-manager · External Secrets<br/>LiteLLM · Lens"]
+        kepler["<b>Kepler</b><br/>K3s · Cilium · Hubble<br/>Traefik · Flux · cert-manager · External Secrets<br/>AFFiNE · LiteLLM · Lens"]
     end
     dns -->|A · PTR · CNAME| polaris
     ans --> polaris & hadar & game & runner & wazuh & kepler
@@ -211,6 +211,7 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 | Workload | Deployment |
 | --- | --- |
 | [Polaris](docs/polaris.md) | [Deploy and verify](docs/polaris.md#deploy-and-verify) |
+| [AFFiNE](kubernetes/apps/affine/README.md) | Stage Kepler storage and [restore PostgreSQL, config and uploads](utils/affine/README.md) before enabling the app. |
 | [LiteLLM and Lens](kubernetes/apps/litellm/README.md) | Configure DNS, Authentik and Vaultwarden, then add models in LiteLLM. |
 | [Satisfactory](ansible/playbooks/satisfactory.yml) | [Provision and deploy the game server](#add-a-vm). |
 | [Hadar](docs/hadar.md) | Enable the VM. Set `hadar_matter_enabled: false` until Home Assistant onboarding finishes. |
@@ -225,6 +226,7 @@ VM keys and tags become [inventory groups](ansible/inventory/terraform.py) with 
 | Task | Directory | Action |
 | --- | --- | --- |
 | Resize a VM | `terraform/` | Edit `vm` in the server YAML. Run `make plan-vms` then `make apply-vms`. |
+| Grow an application disk | `terraform/` then `ansible/` | Verify a backup, increase `vm.app_disk` and review `make plan-vms` for an in-place `scsi1` resize before `make apply-vms`. Run `ansible-playbook playbooks/bootstrap-redhat.yml --limit kepler --tags bootstrap_grow` (replace `kepler` with the VM key). Verify `df -h /srv/kepler` on the guest. |
 | Add a DNS alias | `terraform/` | Append a label to `dns.aliases`. Run `make plan-dns` then `make apply-dns`. |
 | Change an IP | `terraform/` | Edit the server IP. Review both roots with `make plan`, then run `make apply`. |
 | Update a service | `ansible/` | Edit group variables or review a [Renovate](renovate.json) image update. Rerun its playbook with `--limit`. |

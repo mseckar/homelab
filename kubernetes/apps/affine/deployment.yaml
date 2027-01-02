@@ -1,0 +1,167 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: affine-files
+  namespace: affine
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: affine
+  namespace: affine
+spec:
+  # Enable one replica only after verifying the database, private key and uploads.
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: affine
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: affine
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Native sidecar. Only this pod can reach Redis, including during predeploy.
+        - name: redis
+          restartPolicy: Always
+          image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+          args: [redis-server, --bind, "127.0.0.1", --appendonly, "yes"]
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            exec:
+              command: [redis-cli, ping]
+            periodSeconds: 3
+            failureThreshold: 60
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          volumeMounts:
+            - name: files
+              mountPath: /data
+              subPath: redis
+        - name: predeploy
+          image: &image ghcr.io/toeverything/affine:0.27.5@sha256:972600b96043648d6ddc5587298d18ad020507c969c779475877157567d0c687
+          securityContext: *restricted
+          command:
+            - sh
+            - -ec
+            - |
+              test -s "$HOME/.affine/config/private.key" || { echo "Missing restored private.key" >&2; exit 1; }
+              # Relocate the existing schema without applying pending upgrades.
+              yarn prisma migrate status
+              node ./scripts/self-host-predeploy.js
+              # Merge into a memory-backed file. Keep credentials off the restored PVC.
+              node --input-type=commonjs <<'NODE'
+              const fs = require('node:fs');
+              const config = JSON.parse(fs.readFileSync(process.env.HOME + '/.affine/config/config.json', 'utf8'));
+              const oidc = JSON.parse(fs.readFileSync('/run/oidc/oidc.json', 'utf8'));
+              const issuer = new URL(oidc.issuer);
+              if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash) {
+                throw new Error('Expected the HTTPS OIDC issuer URL');
+              }
+              oidc.allowPrivateNetwork = issuer.origin === 'https://auth.${DOMAIN}';
+              config.oauth ??= {};
+              delete config.oauth.providers?.oidc;
+              config.oauth['providers.oidc'] = oidc;
+              fs.writeFileSync('/run/affine/config.json', JSON.stringify(config), { mode: 0o600 });
+              NODE
+          env: &environment
+            - name: HOME
+              value: /home/node
+            - name: DEPLOYMENT_TYPE
+              value: selfhosted
+            - name: REDIS_SERVER_HOST
+              value: "127.0.0.1"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: affine-runtime, key: password}
+            - name: DATABASE_URL
+              value: "postgresql://affine:$(DB_PASSWORD)@affine-db:5432/affine"
+            - name: AFFINE_SERVER_EXTERNAL_URL
+              value: "https://docs.${DOMAIN}"
+            - name: AFFINE_SERVER_HOST
+              value: "docs.${DOMAIN}"
+            - name: AFFINE_SERVER_HTTPS
+              value: "true"
+            - name: AFFINE_INDEXER_ENABLED
+              value: "false"
+          resources: &resources
+            requests:
+              cpu: 250m
+              memory: 1Gi
+          volumeMounts:
+            - &config
+              name: files
+              mountPath: /home/node/.affine/config
+              subPath: config
+            - &storage
+              name: files
+              mountPath: /home/node/.affine/storage
+              subPath: storage
+            - name: oidc
+              mountPath: /run/oidc
+              readOnly: true
+            - name: runtime-config
+              mountPath: /run/affine
+      containers:
+        - name: affine
+          image: *image
+          securityContext: *restricted
+          env: *environment
+          resources: *resources
+          volumeMounts:
+            - *config
+            - *storage
+            - name: runtime-config
+              mountPath: /app/config.json
+              subPath: config.json
+              readOnly: true
+          ports:
+            - name: http
+              containerPort: 3010
+          startupProbe:
+            httpGet: {path: /info, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /info, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+      volumes:
+        - name: files
+          persistentVolumeClaim:
+            claimName: affine-files
+        - name: oidc
+          secret:
+            secretName: affine-runtime
+            items:
+              - {key: oidc.json, path: oidc.json}
+        - name: runtime-config
+          emptyDir:
+            medium: Memory
